@@ -17,7 +17,7 @@ param(
 
     [string]$Model,
 
-    [ValidateSet('low', 'medium', 'high', 'xhigh', 'max')]
+    [ValidateSet('low', 'medium', 'high', 'xhigh', 'max', 'ultra')]
     [string]$Effort,
 
     [string]$WorkDir,

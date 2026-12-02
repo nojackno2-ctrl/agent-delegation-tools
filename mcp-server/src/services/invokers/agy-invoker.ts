@@ -23,6 +23,8 @@ export interface InvokeAgyOptions {
 
 const NO_EFFORT_MODELS = new Set([
   'gpt-oss-120b-medium',
+  'gemini-pro-orchestrator',
+  'gemini-pro-orchestrator-argon',
   'gemini-pro-orchestrator-g1-pro',
   'gemini-pro-orchestrator-neon',
 ]);
@@ -40,6 +42,11 @@ const AGY_MODEL_RULES: readonly AgyModelRule[] = [
     effortGroups: [2, 3],
   },
   {
+    pattern: /^(?:gemini[ -]?)?(4)[ -]?carbon(?:\s*\((high|medium|low)\)|[ -](high|medium|low))?$/i,
+    resolveModel: (m) => `gemini-${m[1]}-carbon`,
+    effortGroups: [2, 3],
+  },
+  {
     pattern: /^(?:gemini[ -]?)?(4)[ -]?argon(?:\s*\((high|medium|low)\)|[ -](high|medium|low))?$/i,
     resolveModel: (m) => `gemini-${m[1]}-argon`,
     effortGroups: [2, 3],
@@ -54,8 +61,12 @@ const AGY_MODEL_RULES: readonly AgyModelRule[] = [
     resolveModel: () => 'gemini-pro-orchestrator-neon',
   },
   {
-    pattern: /^(?:gemini[ -]?pro[ -]?orchestrator[ -]?g1[ -]?pro|orchestrator(?:\s*\(argon\)|[ -]argon)?)$/i,
-    resolveModel: () => 'gemini-pro-orchestrator-g1-pro',
+    pattern: /^(?:gemini[ -]?pro[ -]?orchestrator[ -]?(?:argon|g1[ -]?pro)|orchestrator(?:\s*\((?:gemini[ -]?4[ -]?)?argon\)|[ -](?:gemini[ -]?4[ -]?)?argon))$/i,
+    resolveModel: () => 'gemini-pro-orchestrator-argon',
+  },
+  {
+    pattern: /^(?:gemini[ -]?pro[ -]?orchestrator(?:[ -]?carbon)?|orchestrator(?:\s*\((?:gemini[ -]?4[ -]?)?carbon\)|[ -](?:gemini[ -]?4[ -]?)?carbon)?)$/i,
+    resolveModel: () => 'gemini-pro-orchestrator',
   },
   {
     pattern: /^(?:gemini[ -]?)?(3\.[5-8])[ -]?flash(?:\s*\((high|medium|low)\)|[ -](high|medium|low))?$/i,

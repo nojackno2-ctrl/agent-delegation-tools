@@ -2,7 +2,7 @@ import { ADVISOR_MODELS } from '../../core/defaults.js';
 import { AgentName, DelegationAttempt, ExecutionResult, FallbackAgent, TargetAgent } from '../../core/types.js';
 import { delegateTask } from './delegate-service.js';
 
-export type AdvisorEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type AdvisorEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
 export interface AdvisorConfig {
   advisor: TargetAgent;
@@ -43,7 +43,7 @@ export type ConsultAdvisorResult = ExecutionResult & {
 };
 
 const VALID_ADVISORS: readonly TargetAgent[] = ['auto', 'agy', 'codex', 'claude'];
-const VALID_EFFORTS: readonly AdvisorEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+const VALID_EFFORTS: readonly AdvisorEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 
 function readEnvDefaultConfig(): AdvisorConfig {
   const rawAdvisor = process.env.DELEGATION_ADVISOR?.trim().toLowerCase() as TargetAgent | undefined;
@@ -180,7 +180,7 @@ export async function consultAdvisor(options: ConsultAdvisorOptions): Promise<Co
     fallbackAgent: effectiveFallback,
     workDir: options.workDir,
     agyModel: perAgent.agy.model,
-    agyEffort: perAgent.agy.effort,
+    agyEffort: perAgent.agy.effort === 'ultra' ? 'max' : perAgent.agy.effort,
     codexModel: perAgent.codex.model,
     codexEffort: perAgent.codex.effort,
     claudeModel: perAgent.claude.model,

@@ -1,5 +1,23 @@
 # AI handoff
 
+## 2026-12-02 Antigravity：更新所有可用模型（AGY Gemini 4 Carbon / Orchestrator Carbon & Argon、Codex ultra effort）
+
+- 依本機最新 CLI 模型目錄全面盤點並更新所有可用模型與思考強度：
+  - **AGY（`agy models` 共 20 組模型／強度）**：
+    - 新增 `gemini-4-carbon`（支援 `low`/`medium`/`high`）正規化與別名支援（`agy-invoker.ts`、`agy.ps1`）。
+    - 新增 `gemini-pro-orchestrator`（`Orchestrator (Carbon)`）並更新 `Orchestrator (Argon)` 對應至新版 ID `gemini-pro-orchestrator-argon`（保留舊別名 `gemini-pro-orchestrator-g1-pro` 相容映射）；兩者皆列為固定無 `--effort` 模型（實測帶 `--effort low` 遭 CLI 拒絕，無 `--effort` 皆回傳 Exit 0）。
+    - 既有模型維持支援：`gemini-4-neon`（`low`/`medium`/`high`/`xhigh`，AGY 顧問預設）、`gemini-4-hydrogen`（`low`/`medium`/`high`/`xhigh`，AGY 預設）、`gemini-pro-orchestrator-neon`、`claude-opus-5-5`、`claude-sonnet-5-5`。
+  - **Codex（`~/.codex/models_cache.json`）**：
+    - 確認可見模型包含 `gpt-6.2-sol`、`gpt-6.2-astra`、`gpt-6.1-terra`、`gpt-6.1-sol`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`、`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`，且多數模型支援 `ultra` 思考強度；同步於 `invokeCodexSchema`、`advisor-service.ts`、`tools/advisor.ts`、`advisor.ps1` 補齊 `ultra` 支援（AGY 端自動對應為 `max` 以保留型別與 ACP 相容性）。預設模型維持 `gpt-6.1-terra` (`low`)、顧問維持 `gpt-6.2-astra` (`max`)。
+  - **Claude Code（`2.1.332`）**：實測 `sonnet` 對應 `claude-sonnet-5-5`、`opus` 對應 `claude-opus-5-5`（Exit 0），維持不變。
+  - **本機 Ollama**：查核當下服務未啟動，預設維持 `laguna-xs-2.1:latest`。
+  - **文件、Schema 與測試同步**：更新 `tools/invokers.ts`、`tools/delegate.ts`、`tools/advisor.ts`、`README.md`、`skills/agent-delegation-tools/SKILL.md`、`mcp-server/src/tests/defaults.test.ts` 與 `tests/agy-wrapper.Tests.ps1`。
+- 驗證：
+  - 實機 CLI 驗證：`agy --model gemini-4-carbon --effort low` 回傳 `CARBON_OK`（Exit 0）；`agy --model gemini-pro-orchestrator` 回傳 `ORCH_CARBON_OK`（Exit 0，帶 `--effort` 回傳 Exit 1）；`agy --model gemini-pro-orchestrator-argon` 回傳 `ORCH_ARGON_OK`（Exit 0，帶 `--effort` 回傳 Exit 1）；`claude -p --model sonnet` / `--model opus` 皆回傳 `OK`（Exit 0）。
+  - `mcp-server`：`npm.cmd run lint`、`npm.cmd run build`、`npm.cmd test`（140/140 通過）。
+  - PowerShell：`tests/run-all.ps1`（10/10 通過）、`validate.ps1`（51 pass / 0 fail / 1 skip）。
+  - 本機註冊與同步：`node .\mcp-server\dist\register.js` 更新 8 個客戶端目標；`install.ps1` 同步 4 份技能副本（SHA-256 驗證通過）。既有 MCP 連線需重連／重啟才會載入新 schema 與 build。
+
 ## 2026-11-28 Antigravity：支援 AGY Orchestrator 模式透過 MCP 呼叫 Codex 與 Claude
 
 - 依使用者要求讓 Antigravity（AGY）的 Orchestrator 模式（Plan + Execute）能無縫透過 `agent-delegation` MCP 呼叫 Codex 與 Claude 模型：

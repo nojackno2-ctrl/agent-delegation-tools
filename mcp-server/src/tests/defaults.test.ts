@@ -157,7 +157,49 @@ describe('Delegation defaults policy', () => {
         });
         assert.equal(orch.exitCode, 0);
         const orchState = JSON.parse(orch.stdout);
-        assert.equal(orchState.modelId, 'gemini-pro-orchestrator-g1-pro');
+        assert.equal(orchState.modelId, 'gemini-pro-orchestrator-argon');
+
+        const orchCarbon = await invokeAgy({
+          prompt: 'test',
+          model: 'Orchestrator (Carbon)',
+          effort: 'high',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(orchCarbon.exitCode, 0);
+        const orchCarbonState = JSON.parse(orchCarbon.stdout);
+        assert.equal(orchCarbonState.modelId, 'gemini-pro-orchestrator');
+
+        const orchLegacy = await invokeAgy({
+          prompt: 'test',
+          model: 'gemini-pro-orchestrator-g1-pro',
+          effort: 'high',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(orchLegacy.exitCode, 0);
+        const orchLegacyState = JSON.parse(orchLegacy.stdout);
+        assert.equal(orchLegacyState.modelId, 'gemini-pro-orchestrator-argon');
+
+        const carbonHuman = await invokeAgy({
+          prompt: 'test',
+          model: 'Gemini 4 Carbon (High)',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(carbonHuman.exitCode, 0);
+        const carbonHumanState = JSON.parse(carbonHuman.stdout);
+        assert.equal(carbonHumanState.modelId, 'gemini-4-carbon-high');
+
+        const carbonAuto = await invokeAgy({
+          prompt: 'test',
+          model: 'gemini-4-carbon',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(carbonAuto.exitCode, 0);
+        const carbonAutoState = JSON.parse(carbonAuto.stdout);
+        assert.equal(carbonAutoState.modelId, 'gemini-4-carbon-low');
 
         const neonHuman = await invokeAgy({
           prompt: 'test',

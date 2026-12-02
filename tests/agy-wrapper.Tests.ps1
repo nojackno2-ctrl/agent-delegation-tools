@@ -210,8 +210,34 @@ try {
     $orchRun = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "Orchestrator (Argon)" -Effort high -Prompt $env:TEST_PROMPT'
     Assert-Equal 0 $orchRun.ExitCode ('Orchestrator (Argon) test failed: ' + ($orchRun.Output -join [Environment]::NewLine))
     $orchArgs = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
-    Assert-Equal 'gemini-pro-orchestrator-g1-pro' $orchArgs[[Array]::IndexOf($orchArgs, '--model') + 1] 'Orchestrator (Argon) was not normalized.'
+    Assert-Equal 'gemini-pro-orchestrator-argon' $orchArgs[[Array]::IndexOf($orchArgs, '--model') + 1] 'Orchestrator (Argon) was not normalized.'
     Assert-True (-not ($orchArgs -contains '--effort')) 'Orchestrator (Argon) must not pass --effort.'
+
+    # Test Orchestrator (Carbon) omits --effort even when -Effort is supplied
+    $orchCarbonRun = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "Orchestrator (Carbon)" -Effort high -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $orchCarbonRun.ExitCode ('Orchestrator (Carbon) test failed: ' + ($orchCarbonRun.Output -join [Environment]::NewLine))
+    $orchCarbonArgs = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-pro-orchestrator' $orchCarbonArgs[[Array]::IndexOf($orchCarbonArgs, '--model') + 1] 'Orchestrator (Carbon) was not normalized.'
+    Assert-True (-not ($orchCarbonArgs -contains '--effort')) 'Orchestrator (Carbon) must not pass --effort.'
+
+    # Test Gemini 4 Carbon model normalization (auto effort, human-readable High, hyphenated medium)
+    $carbonAuto = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model gemini-4-carbon -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $carbonAuto.ExitCode ('Gemini 4 Carbon auto effort test failed: ' + ($carbonAuto.Output -join [Environment]::NewLine))
+    $carbonAutoArgs = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-4-carbon' $carbonAutoArgs[[Array]::IndexOf($carbonAutoArgs, '--model') + 1] 'Gemini 4 Carbon model without effort failed.'
+    Assert-Equal 'low' $carbonAutoArgs[[Array]::IndexOf($carbonAutoArgs, '--effort') + 1] 'Gemini 4 Carbon model should auto-default effort to low.'
+
+    $carbonHuman = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "Gemini 4 Carbon (High)" -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $carbonHuman.ExitCode ('Gemini 4 Carbon human-readable model test failed: ' + ($carbonHuman.Output -join [Environment]::NewLine))
+    $carbonHumanArgs = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-4-carbon' $carbonHumanArgs[[Array]::IndexOf($carbonHumanArgs, '--model') + 1] 'Human-readable Gemini 4 Carbon was not normalized.'
+    Assert-Equal 'high' $carbonHumanArgs[[Array]::IndexOf($carbonHumanArgs, '--effort') + 1] 'Parenthesized High effort in Gemini 4 Carbon was not parsed.'
+
+    $carbonHyphen = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "gemini-4-carbon-medium" -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $carbonHyphen.ExitCode ('Gemini 4 Carbon hyphen medium test failed: ' + ($carbonHyphen.Output -join [Environment]::NewLine))
+    $carbonHyphenArgs = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-4-carbon' $carbonHyphenArgs[[Array]::IndexOf($carbonHyphenArgs, '--model') + 1] 'Hyphenated Gemini 4 Carbon was not normalized.'
+    Assert-Equal 'medium' $carbonHyphenArgs[[Array]::IndexOf($carbonHyphenArgs, '--effort') + 1] 'Hyphenated medium effort in Gemini 4 Carbon was not parsed.'
 
     # Test Gemini 4 Neon model normalization (auto effort, human-readable XHigh, hyphenated xhigh)
     $neonAuto = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model gemini-4-neon -Prompt $env:TEST_PROMPT'

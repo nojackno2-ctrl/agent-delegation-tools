@@ -22,7 +22,7 @@ export const invokeAgySchema = z.object({
     .string()
     .optional()
     .default(DEFAULT_MODELS.agy.model)
-    .describe(`Model name. Defaults to ${DEFAULT_MODELS.agy.model}; gemini-4-neon, gemini-4-argon, gemini-4-hydrogen, gemini-pro-orchestrator-neon, or gemini-pro-orchestrator-g1-pro for deep architecture/orchestration work.`),
+    .describe(`Model name. Defaults to ${DEFAULT_MODELS.agy.model}; supports gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-pro-orchestrator-neon, gemini-pro-orchestrator, gemini-pro-orchestrator-argon, claude-opus-5-5, or claude-sonnet-5-5.`),
   effort: z
     .enum(['low', 'medium', 'high', 'xhigh', 'max'])
     .optional()
@@ -99,7 +99,7 @@ export const invokeCodexSchema = z.object({
     .string()
     .optional()
     .default(DEFAULT_MODELS.codex.effort)
-    .describe(`Reasoning effort (low|medium|high|xhigh|max). Defaults to ${DEFAULT_MODELS.codex.effort}.`),
+    .describe(`Reasoning effort (low|medium|high|xhigh|max|ultra). Defaults to ${DEFAULT_MODELS.codex.effort}.`),
   work_dir: z.string().min(1).describe('Absolute path to existing working directory.'),
   timeout_sec: z.number().int().min(0).max(86400).optional().default(0).describe('Optional timeout in seconds. Default 0 = no limit.'),
 });
