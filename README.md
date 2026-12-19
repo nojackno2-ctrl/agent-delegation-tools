@@ -13,25 +13,6 @@
 
 ---
 
-## 本機 AI（Ollama）
-
-`invoke_local` 讓連接此 MCP 的雲端代理呼叫本機 Ollama，預設模型為 `laguna-xs-2.1:latest`，不消耗雲端額度。適合摘要、審查、草稿、分類與小型檔案修改，並自行驗證結果。它不會被 `delegate_task` 自動選用。
-
-- **純文字模式**（未帶 `work_dir`）：模型無法讀取檔案，請透過 `task` 與 `context` 提供完整資料。
-- **檔案代理模式**（帶 `work_dir` 絕對路徑）：伺服器以 Ollama 工具呼叫迴圈提供 `list_dir`、`read_file`、`search`；`sandbox` 預設 `workspace-write`，另提供 `write_file`、`edit_file`、`delete_file`，`read-only` 則只開放讀取工具。所有路徑由 Node 限制在 `work_dir` 內（含符號連結／junction 逃逸檢查），禁止寫入 `.git`，且**沒有 shell 工具**，無法執行測試或指令。`max_steps` 預設 30，`timeout_sec` 在此模式預設 1800 秒。結果附 `files_changed`、`steps`、`tool_calls`，父代理須審查 diff。
-
-先用 `list_local_models` 查看允許且已安裝的模型、已載入模型與連線狀態。`invoke_local` 預設同步執行；較長任務可設 `async:true`，再透過 `get_job_result` 輪詢或 `cancel_job` 取消。一次只呼叫一個本機任務，伺服器也會依序執行以保護 GPU 資源。`think` 預設為 `true`，簡單任務可設為 `false`；`timeout_sec` 預設 300 秒（含排隊；檔案代理模式 1800 秒），0 表示不限時。
-
-在 MCP Server 程序的環境變數設定：
-
-- `OLLAMA_HOST`：預設 `http://127.0.0.1:11434`，接受 `host:port` 或完整 HTTP/HTTPS URL。
-- `LOCAL_AI_MODEL`：覆寫預設模型。
-- `LOCAL_AI_MODELS`：額外允許的模型，以逗號分隔；預設模型永遠在允許清單內。模型須事先安裝於 Ollama。
-
-需要 Node.js 18+ 的內建 `fetch`；更新後請重新啟動或連接 MCP Server。
-
----
-
 ## 為什麼採用 MCP 模式？
 
 相比傳統複製提示詞檔案的 Skill 模式，**MCP Server 具備顯著優勢**：
@@ -64,15 +45,15 @@ MCP Server 會在連線時把這份政策以 `instructions` 送給客戶端，�
 
 | 子代理後端 | MCP 工具 | 核心專長與適用情境 | 預設模型 | 額度消耗來源 |
 |---|---|---|---|---|
-| **Google Antigravity CLI** | `invoke_agy` | 超長脈絡閱讀、架構分析、Plan 規劃、低成本快速產出 | `gemini-4-hydrogen` + effort `low`（可選 `gemini-4-neon`、`gemini-4-carbon`、`gemini-pro-orchestrator-neon`、`gemini-pro-orchestrator`、`gemini-pro-orchestrator-argon`、`claude-opus-5-5`、`claude-sonnet-5-5` 等） | Google Antigravity |
+| **Google Antigravity CLI** | `invoke_agy` | 超長脈絡閱讀、架構分析、Plan 規劃、低成本快速產出 | `gemini-helium` + effort `low`（可選 `gemini-4-neon`、`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-pro-orchestrator-neon`、`gemini-pro-orchestrator`、`claude-opus-5-5`、`claude-sonnet-5-5` 等） | Google Antigravity |
 | **OpenAI Codex CLI** | `invoke_codex` | 跨檔案大型實作、深度代碼重構（內建 Windows 中文路徑 Junction） | `gpt-6.1-terra` + effort `low` | OpenAI / ChatGPT |
 | **Anthropic Claude Code** | `invoke_claude` | 深度安全審查、邏輯對齊、架構邊界掃描；支援 Session 接續 | `claude-sonnet-5-5` + effort `low` | Anthropic Claude（**與父代理同一份額度**） |
 
-模型參數接受 CLI 支援的任意模型名稱，實際可用性依帳號與供應商而定。2026-12-02 本機 Codex 模型目錄包含 `gpt-6.2-sol`、`gpt-6.2-astra`、`gpt-6.1-terra`、`gpt-6.1-sol`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`、`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`（支援 `low`/`medium`/`high`/`xhigh`/`max`/`ultra` 思考強度）；2026-12-02 AGY 的 `agy models` 列出 20 組模型與思考強度：`gemini-4-neon`（low／medium／high／xhigh）、`gemini-4-carbon`（low／medium／high）、`gemini-4-hydrogen`（low／medium／high／xhigh）、`gemini-pro-orchestrator-neon`（`Orchestrator (Neon)`，不接受 `--effort`）、`gemini-pro-orchestrator`（`Orchestrator (Carbon)`，不接受 `--effort`）、`gemini-pro-orchestrator-argon`（`Orchestrator (Argon)`，不接受 `--effort`）、`claude-opus-5-5`（low／medium／high）、`claude-sonnet-5-5`（low／medium／high）。Claude Code 實測 `sonnet` 對應 `claude-sonnet-5-5`、`opus` 對應 `claude-opus-5-5`（也接受 `haiku` 等別名）。這些清單不是白名單；可使用 CLI 支援的新模型。
+模型參數接受 CLI 支援的任意模型名稱，實際可用性依帳號與供應商而定。2026-12-19 本機 Codex 模型目錄包含 `gpt-6.3-astra`（支援 `low`/`medium`/`high`/`xhigh`/`max`/`ultra`/`persistent`）、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-terra`、`gpt-6.1-sol`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`、`gpt-5.6-luna`（多數支援 `low`/`medium`/`high`/`xhigh`/`max`/`ultra` 思考強度）；2026-12-19 AGY 的 `agy models` 列出 23 組模型與思考強度：`gemini-4-neon`（low／medium／high／xhigh）、`gemini-4-carbon`（low／medium／high）、`gemini-helium`（low／medium／high／xhigh，預設）、`gemini-4-hydrogen`（low／medium／high／xhigh）、`gemini-pro-orchestrator-neon`（`Orchestrator (Neon)`，不接受 `--effort`）、`gemini-pro-orchestrator`（`Orchestrator (Carbon)`，不接受 `--effort`）、`claude-opus-5-5`（low／medium／high）、`claude-sonnet-5-5`（low／medium／high）。Claude Code（`2.1.352`）預設 `claude-sonnet-5-5`、顧問 `claude-opus-5-5`（也接受 `sonnet`/`opus`/`haiku` 等別名）。這些清單不是白名單；可使用 CLI 支援的新模型。
 | **智慧動態調度器** | `delegate_task` | 自動依 `DELEGATION_HOST` 與任務類型路由（Claude 主機：`analysis`/`scaffolding` $\to$ AGY、`implementation`/`review` $\to$ Codex；AGY 主機／Orchestrator：`implementation`/`scaffolding` $\to$ Codex、`review`/`analysis` $\to$ Claude）並即時負載均衡 | 智慧選型 | 依選用後端 |
 | **並行 Worker Pool** | `delegate_parallel` | 多任務並行批次分發執行，在兩個外部 CLI 之間輪流分配（可自訂並行上限，預設 4） | 智慧選型 | 依選用後端 |
 | **即時配額檢測器** | `get_agent_quotas` | 零 Token 消耗即時讀取三大 CLI 訂閱用量、剩餘百分比與重置時間 | — | 0 Token |
-| **顧問模式諮詢** | `consult_advisor` | 跨供應商唯讀高階顧問諮詢；便宜模型執行、遇難題時請最強模型討論解法（不修改檔案） | AGY `gemini-4-neon` (`xhigh`) / Codex `gpt-6.2-astra` (`max`) / Claude `claude-opus-5-5` (`max`) | 依選用顧問 |
+| **顧問模式諮詢** | `consult_advisor` | 跨供應商唯讀高階顧問諮詢；便宜模型執行、遇難題時請最強模型討論解法（不修改檔案） | AGY `gemini-4-neon` (`xhigh`) / Codex `gpt-6.3-astra` (`max`) / Claude `claude-opus-5-5` (`max`) | 依選用顧問 |
 | **顧問模式設定** | `configure_advisor` | 檢視或設定本對話預設顧問供應商／模型／思考強度（`auto`｜`agy`｜`codex`｜`claude`） | — | 0 Token |
 | **工作狀態** | `get_job_status` | 省略 `job_id` 列出保留的工作；指定 ID 查詢摘要 | — | 0 Token |
 | **工作結果** | `get_job_result` | 以 `job_id` 輪詢，`wait_sec` 預設 25、上限 50 秒 | — | 0 Token |
@@ -214,7 +195,6 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 ### 5. `invoke_codex`（直接呼叫 OpenAI Codex CLI）
 - **參數**：`prompt`, `sandbox` (`"read-only"` | `"workspace-write"` | `"danger-full-access"`), `model`, `effort`, `work_dir`（必填、絕對且既存目錄）, `timeout_sec`, `async`（預設 `false`）
 - 寫入模式使用 `--approve-for-me` 自動審核；目前 Codex CLI 由此旗標隱含 `workspace-write`，wrapper 不會再同傳互斥的 `--sandbox workspace-write`。唯讀模式仍顯式傳 `--sandbox read-only`。
-- **Codex 使用本機模型**：`model`／`codex_model` 指定本機 Ollama 模型（`laguna-xs-2.1:latest` 或 `LOCAL_AI_MODELS` 中的模型）時，會自動加上 `-p ollama`，套用 `~/.codex/ollama.config.toml`（`openai_base_url` 指向 `http://127.0.0.1:11434/api/codex/v1` 與 Ollama 模型目錄），讓完整的 Codex 代理（含 shell 與檔案修改）跑在本機模型上，不耗 OpenAI 額度；額度路由也不會因 OpenAI 額度耗盡而跳過它。設定檔名可用 `CODEX_LOCAL_PROFILE` 覆寫。基本 `config.toml` 應保持預設 OpenAI。
 - 主機側 resolver 優先選擇同時包含 `codex.exe` 與匹配 `codex-code-mode-host.exe` 的 Desktop bundle；缺少 companion 的 `~\.codex\.sandbox-bin` 只作 fallback，避免工具呼叫 fail closed 後模型仍誤報完成。
 
 ### 6. `invoke_claude`（直接呼叫 Anthropic Claude Code CLI）
@@ -234,9 +214,9 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 
 - **各供應商預設最強顧問模型**（定義於 `mcp-server/src/core/defaults.ts` 的 `ADVISOR_MODELS`，並與 `advisor.ps1` 保持 parity）：
   - `agy`：`gemini-4-neon`（effort `xhigh`）
-  - `codex`：`gpt-6.2-astra`（effort `max`）
+  - `codex`：`gpt-6.3-astra`（effort `max`）
   - `claude`：`claude-opus-5-5`（effort `max`）
-- **`configure_advisor` 參數**：`advisor` (`"auto"` | `"agy"` | `"codex"` | `"claude"`)、`model`（可選覆寫）、`effort` (`"low"` | `"medium"` | `"high"` | `"xhigh"` | `"max"` | `"ultra"`)、`fallback_agent` (`"agy"` | `"codex"` | `"claude"` | `"none"`)、`reset` (boolean)。不帶參數時回傳目前設定與三家最強預設模型。
+- **`configure_advisor` 參數**：`advisor` (`"auto"` | `"agy"` | `"codex"` | `"claude"`)、`model`（可選覆寫）、`effort` (`"low"` | `"medium"` | `"high"` | `"xhigh"` | `"max"` | `"ultra"` | `"persistent"`)、`fallback_agent` (`"agy"` | `"codex"` | `"claude"` | `"none"`)、`reset` (boolean)。不帶參數時回傳目前設定與三家最強預設模型。
 - **`consult_advisor` 參數**：`question`（必填）、`context`（可選，提供已嘗試方向或錯誤訊息）、`work_dir`（必填、絕對且既存目錄，顧問以唯讀模式檢視）、`advisor`（可選，預設沿用 `configure_advisor` 設定）、`fallback_agent`、`balance_quota`（預設 `true`）、`model`、`effort`、`timeout_sec`（預設 `0`）、`async`（預設 `true`，回傳 `job_id` 並用 `get_job_result` 輪詢）。
 - **環境變數預設**：可在 MCP Server 環境設定 `DELEGATION_ADVISOR`、`DELEGATION_ADVISOR_MODEL`、`DELEGATION_ADVISOR_EFFORT`。PowerShell 前端對應腳本為 `skills/agent-delegation-tools/scripts/advisor.ps1`。
 

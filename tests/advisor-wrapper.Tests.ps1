@@ -77,7 +77,7 @@ exit 0
     Assert-Equal 'read-only' $cap.Sandbox 'Advisor must enforce read-only sandbox.'
     Assert-Equal 'gemini-4-neon' $cap.AgyModel 'AGY advisor model mismatch.'
     Assert-Equal 'xhigh' $cap.AgyEffort 'AGY advisor effort mismatch.'
-    Assert-Equal 'gpt-6.2-astra' $cap.CodexModel 'Codex advisor model mismatch.'
+    Assert-Equal 'gpt-6.3-astra' $cap.CodexModel 'Codex advisor model mismatch.'
     Assert-Equal 'max' $cap.CodexEffort 'Codex advisor effort mismatch.'
     Assert-Equal 'claude-opus-5-5' $cap.ClaudeModel 'Claude advisor model mismatch.'
     Assert-Equal 'max' $cap.ClaudeEffort 'Claude advisor effort mismatch.'

@@ -17,7 +17,7 @@ param(
 
     [string]$Model,
 
-    [ValidateSet('low', 'medium', 'high', 'xhigh', 'max', 'ultra')]
+    [ValidateSet('low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent')]
     [string]$Effort,
 
     [string]$WorkDir,
@@ -68,7 +68,7 @@ if ($depth -ge 1) {
 # Strongest callable advisor models per provider (kept in parity with mcp-server/src/core/defaults.ts).
 $script:AdvisorBackendModel = @{
     agy    = 'gemini-4-neon'
-    codex  = 'gpt-6.2-astra'
+    codex  = 'gpt-6.3-astra'
     claude = 'claude-opus-5-5'
 }
 $script:AdvisorBackendEffort = @{

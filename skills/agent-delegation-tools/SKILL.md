@@ -31,7 +31,7 @@ An always-on, passive subagent delegation and load-balancing framework on Window
 
 When running inside Antigravity's Orchestrator mode (`DELEGATION_HOST=agy`), both the **Plan** and **Execute** phases can leverage Codex and Claude through `agent-delegation`:
 
-- **Plan phase (read-only)**: Call `consult_advisor` (`readOnlyHint=true`; defaults to Codex `gpt-6.2-astra` `max` or Claude `claude-opus-5-5` `max`) or `delegate_task(sandbox="read-only", agent="codex"|"claude")` for cross-provider architecture advice, second opinions, or codebase analysis without modifying files. Write execution plans that explicitly assign implementation, review, or parallel steps to Codex (`delegate_task` / `invoke_codex`) and Claude (`delegate_task` / `invoke_claude`) when appropriate.
+- **Plan phase (read-only)**: Call `consult_advisor` (`readOnlyHint=true`; defaults to Codex `gpt-6.3-astra` `max` or Claude `claude-opus-5-5` `max`) or `delegate_task(sandbox="read-only", agent="codex"|"claude")` for cross-provider architecture advice, second opinions, or codebase analysis without modifying files. Write execution plans that explicitly assign implementation, review, or parallel steps to Codex (`delegate_task` / `invoke_codex`) and Claude (`delegate_task` / `invoke_claude`) when appropriate.
 - **Execute phase (write-capable)**: Carry out delegated steps via `delegate_task`, `delegate_parallel`, `invoke_codex`, `invoke_claude`, and `consult_advisor` (polling `get_job_result` for async jobs), then verify diffs and tests before handing back `[plan review]`.
 
 ## Default child models
@@ -40,7 +40,7 @@ Unless the user names a different model, delegate with these and do not override
 
 | Backend | Model | Effort |
 |---|---|---|
-| Antigravity (AGY) | `gemini-4-hydrogen` | `low` |
+| Antigravity (AGY) | `gemini-helium` | `low` |
 | Codex CLI | `gpt-6.1-terra` | `low` |
 | Claude CLI | `claude-sonnet-5-5` | `low` |
 
@@ -51,7 +51,7 @@ When working with a cheaper executor model in Claude, AGY, or Codex and hitting 
 | Advisor Backend | Model | Effort |
 |---|---|---|
 | Antigravity (AGY) | `gemini-4-neon` | `xhigh` |
-| Codex CLI | `gpt-6.2-astra` | `max` |
+| Codex CLI | `gpt-6.3-astra` | `max` |
 | Claude CLI | `claude-opus-5-5` | `max` |
 
 Call `configure_advisor` to inspect or pin the session's active advisor (`auto|agy|codex|claude`), and `consult_advisor` (defaults `async=true`) to ask a question with optional `context`. In PowerShell:
@@ -66,7 +66,7 @@ The `agent-delegation` MCP server applies these same defaults automatically, so 
 
 ## MCP-First Discovery & Tool Routing
 
-1. **Early MCP Discovery**: In Codex and other MCP-enabled environments, first search deferred/lazy tools for all 13 tools: `get_agent_quotas`, `delegate_task`, `delegate_parallel`, `invoke_agy`, `invoke_codex`, `invoke_claude`, `consult_advisor`, `configure_advisor`, `get_job_status`, `get_job_result`, `cancel_job`, `invoke_local`, `list_local_models` (including `ALL_TOOLS` / tool search when available).
+1. **Early MCP Discovery**: In Codex and other MCP-enabled environments, first search deferred/lazy tools for all 11 tools: `get_agent_quotas`, `delegate_task`, `delegate_parallel`, `invoke_agy`, `invoke_codex`, `invoke_claude`, `consult_advisor`, `configure_advisor`, `get_job_status`, `get_job_result`, `cancel_job` (including `ALL_TOOLS` / tool search when available).
 2. **Single Canonical Namespace**: Use exactly one connected `agent_delegation` namespace (`[mcp_servers.agent_delegation]`). Never mix or duplicate with legacy hyphenated aliases.
 3. **PowerShell Wrapper Fallback**: Only fall back to invoking the PowerShell wrappers (`delegate.ps1`, `status.ps1`, etc.) after tool search conclusively proves no host MCP server is connected.
 4. **Codex Sandbox Diagnostic Warning**: Running `codex mcp list` inside `CodexSandboxOffline` reads the sandbox home (`~/.codex/config.toml` inside the sandbox environment) and cannot diagnose or inspect the parent Desktop host registry. Host MCP tools are bridged from the parent host environment; do not mistake sandbox CLI output for host MCP disconnection.
@@ -136,7 +136,7 @@ When the parent runs under `CodexSandboxOffline`, invoke external CLIs and quota
 ### Quota-Aware Load Balancing Rule
 
 - When a provider has `<= 10%` remaining quota or is in an `unavailable`/rate-limited state, **do not route new tasks to it**.
-- Instead, route to the healthiest provider (e.g. AGY Gemini 4 Hydrogen or AGY Claude / GPT) and specify fallback chains.
+- Instead, route to the healthiest provider (e.g. AGY Gemini Helium or AGY Claude / GPT) and specify fallback chains.
 - Pass `-BalanceQuota` to `delegate.ps1` to perform automated quota balancing across backends.
 
 ## Choose child settings and backend
@@ -160,12 +160,12 @@ On Windows, Codex logs containing `helper_unknown_error: setup refresh had error
 ```powershell
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $delegationScripts 'agy.ps1') `
     -WorkDir 'C:\path\to\project' -Mode workspace-write -SkipPermissions `
-    -Model 'gemini-4-hydrogen' -Effort low `
+    -Model 'gemini-helium' -Effort low `
     -OutFile "$env:TEMP\agy-worker.txt" `
     'Implement the authentication middleware in src/auth.ts and update tests.'
 ```
 
-Use `gemini-4-hydrogen` (with `-Effort low|medium|high|xhigh`, `gemini-4-hydrogen-high`, or `gemini-4-hydrogen-low`) for fast scaffolding, implementation, or deep reasoning plans. AGY also supports `gemini-4-neon` (with `-Effort low|medium|high|xhigh`), `gemini-4-carbon` (with `-Effort low|medium|high`), `gemini-pro-orchestrator-neon` (`Orchestrator (Neon)`, fixed effort — omits `--effort`), `gemini-pro-orchestrator` (`Orchestrator (Carbon)`, fixed effort — omits `--effort`), `gemini-pro-orchestrator-argon` (`Orchestrator (Argon)`, fixed effort — omits `--effort`), `claude-opus-5-5` (`low|medium|high`), `claude-sonnet-5-5` (`low|medium|high`), and legacy aliases (`gemini-4-argon`, `gemini-3.8-flash`, `gpt-oss-120b-medium`). Use `-SkipPermissions` with write modes so headless runs do not block on terminal prompts. AGY enforces `-PrintTimeout` itself; the default `0` waits until the turn completes.
+Use `gemini-helium` (with `-Effort low|medium|high|xhigh`, `gemini-helium-high`, or `gemini-helium-low`) for fast scaffolding, implementation, or deep reasoning plans. AGY also supports `gemini-4-neon` (with `-Effort low|medium|high|xhigh`), `gemini-4-carbon` (with `-Effort low|medium|high`), `gemini-4-hydrogen` (with `-Effort low|medium|high|xhigh`), `gemini-pro-orchestrator-neon` (`Orchestrator (Neon)`, fixed effort — omits `--effort`), `gemini-pro-orchestrator` (`Orchestrator (Carbon)`, fixed effort — omits `--effort`), `claude-opus-5-5` (`low|medium|high`), `claude-sonnet-5-5` (`low|medium|high`), and legacy aliases (`gemini-pro-orchestrator-argon`, `gemini-4-argon`, `gemini-3.8-flash`, `gpt-oss-120b-medium`). Use `-SkipPermissions` with write modes so headless runs do not block on terminal prompts. AGY enforces `-PrintTimeout` itself; the default `0` waits until the turn completes.
 
 ### Codex CLI worker (Implementation / File Modification)
 
@@ -195,7 +195,7 @@ The wrapper sends the prompt through UTF-8 stdin, disables prompt suggestions, a
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $delegationScripts 'delegate.ps1') `
     -TaskType implementation -Sandbox workspace-write -BalanceQuota `
     -WorkDir 'C:\path\to\project' `
-    -AgyModel 'gemini-4-hydrogen' -AgyEffort low -CodexModel 'gpt-6.1-terra' -CodexEffort low `
+    -AgyModel 'gemini-helium' -AgyEffort low -CodexModel 'gpt-6.1-terra' -CodexEffort low `
     -ClaudeModel 'claude-sonnet-5-5' -ClaudeEffort low -OutFile "$env:TEMP\worker.txt" `
     'Implement the requested feature in src/service.ts and verify tests pass.'
 ```

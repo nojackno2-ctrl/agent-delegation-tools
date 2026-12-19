@@ -1,22 +1,5 @@
 import { AgentName, SandboxMode, TaskType } from './types.js';
 
-/** Text-only local backend; deliberately excluded from AgentName and auto-routing. */
-export const DEFAULT_LOCAL_MODEL = process.env.LOCAL_AI_MODEL?.trim() || 'laguna-xs-2.1:latest';
-
-/** Local Ollama models callers may use: the default plus comma-separated LOCAL_AI_MODELS. */
-export function allowedLocalModels(): Set<string> {
-  return new Set([DEFAULT_LOCAL_MODEL, ...(process.env.LOCAL_AI_MODELS ?? '').split(',').map(m => m.trim()).filter(Boolean)]);
-}
-
-/**
- * Codex profile (`$CODEX_HOME/<name>.config.toml`) that points Codex at local
- * Ollama. A Codex run whose model is a local model is launched with `-p <profile>`
- * and does not spend OpenAI quota.
- */
-export function codexLocalProfile(model: string | undefined): string | undefined {
-  return model && allowedLocalModels().has(model) ? (process.env.CODEX_LOCAL_PROFILE?.trim() || 'ollama') : undefined;
-}
-
 /**
  * Project-wide delegation policy.
  *
@@ -27,7 +10,7 @@ export function codexLocalProfile(model: string | undefined): string | undefined
 
 /** Default model + reasoning effort per backend. Overridable per call. */
 export const DEFAULT_MODELS = {
-  agy: { model: 'gemini-4-hydrogen', effort: 'low' },
+  agy: { model: 'gemini-helium', effort: 'low' },
   codex: { model: 'gpt-6.1-terra', effort: 'low' },
   claude: { model: 'claude-sonnet-5-5', effort: 'low' },
 } as const satisfies Record<AgentName, { model: string; effort: string }>;
@@ -39,7 +22,7 @@ export const DEFAULT_MODELS = {
  */
 export const ADVISOR_MODELS = {
   agy: { model: 'gemini-4-neon', effort: 'xhigh' },
-  codex: { model: 'gpt-6.2-astra', effort: 'max' },
+  codex: { model: 'gpt-6.3-astra', effort: 'max' },
   claude: { model: 'claude-opus-5-5', effort: 'max' },
 } as const satisfies Record<AgentName, { model: string; effort: string }>;
 

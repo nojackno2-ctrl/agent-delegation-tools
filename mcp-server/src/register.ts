@@ -8,8 +8,7 @@ import { delegateTaskSchema, delegateParallelSchema } from './tools/delegate.js'
 import { invokeAgySchema, invokeCodexSchema, invokeClaudeSchema } from './tools/invokers.js';
 import { configureAdvisorSchema, consultAdvisorSchema } from './tools/advisor.js';
 import { getJobStatusSchema, getJobResultSchema, cancelJobSchema } from './tools/jobs.js';
-import { invokeLocalSchema, listLocalModelsSchema } from './tools/local.js';
-import { ADVISOR_MODELS, DEFAULT_LOCAL_MODEL, DEFAULT_MODELS } from './core/defaults.js';
+import { ADVISOR_MODELS, DEFAULT_MODELS } from './core/defaults.js';
 import { buildDelegationPolicy } from './index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -29,7 +28,7 @@ export const tools = [
   {
     name: 'delegate_task',
     description:
-      'PREFERRED way to get work done: hand a task to an external subagent CLI instead of doing it in the parent agent. Auto-routes by task type and live quota (agy = Gemini 4 Hydrogen low, codex = GPT-6.1 Terra low), fails over when a provider is depleted, and runs write-capable by default so the subagent edits files under work_dir without any approval prompt.',
+      `PREFERRED way to get work done: hand a task to an external subagent CLI instead of doing it in the parent agent. Auto-routes by task type and live quota (agy = ${DEFAULT_MODELS.agy.model} ${DEFAULT_MODELS.agy.effort}, codex = ${DEFAULT_MODELS.codex.model} ${DEFAULT_MODELS.codex.effort}), fails over when a provider is depleted, and runs write-capable by default so the subagent edits files under work_dir without any approval prompt.`,
     schema: delegateTaskSchema,
   },
   {
@@ -41,13 +40,13 @@ export const tools = [
   {
     name: 'invoke_agy',
     description:
-      'Directly invoke the Google Antigravity (AGY) CLI subagent. Defaults: gemini-4-hydrogen, effort low, accept-edits mode with permission prompts skipped.',
+      `Directly invoke the Google Antigravity (AGY) CLI subagent. Defaults: ${DEFAULT_MODELS.agy.model}, effort ${DEFAULT_MODELS.agy.effort}, accept-edits mode with permission prompts skipped.`,
     schema: invokeAgySchema,
   },
   {
     name: 'invoke_codex',
     description:
-      'Directly invoke the OpenAI Codex CLI subagent. Defaults: gpt-6.1-terra, effort low, workspace-write sandbox with approvals auto-handled. Handles non-ASCII Windows paths via junction aliases.',
+      `Directly invoke the OpenAI Codex CLI subagent. Defaults: ${DEFAULT_MODELS.codex.model}, effort ${DEFAULT_MODELS.codex.effort}, workspace-write sandbox with approvals auto-handled. Handles non-ASCII Windows paths via junction aliases.`,
     schema: invokeCodexSchema,
   },
   {
@@ -82,16 +81,6 @@ export const tools = [
     name: 'cancel_job',
     description: 'Abort a running job and terminate its child process tree.',
     schema: cancelJobSchema,
-  },
-  {
-    name: 'invoke_local',
-    description: `Run a bounded task with local Ollama (${DEFAULT_LOCAL_MODEL}); zero cloud quota.`,
-    schema: invokeLocalSchema,
-  },
-  {
-    name: 'list_local_models',
-    description: 'List allowed installed and loaded Ollama models, default model, address and reachability. No cloud calls.',
-    schema: listLocalModelsSchema,
   },
 ];
 
@@ -298,6 +287,13 @@ export function registerAntigravitySchemas(home: string) {
     }
     const targetFile = path.join(mcpDir, `${t.name}.json`);
     fs.writeFileSync(targetFile, JSON.stringify(toolJson, null, 2), 'utf8');
+  }
+
+  for (const stale of ['invoke_local.json', 'list_local_models.json']) {
+    const stalePath = path.join(mcpDir, stale);
+    if (fs.existsSync(stalePath)) {
+      fs.unlinkSync(stalePath);
+    }
   }
 
   const instructionsPath = path.join(mcpDir, 'instructions.md');

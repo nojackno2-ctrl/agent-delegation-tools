@@ -40,9 +40,9 @@ export const configureAdvisorSchema = z.object({
     .optional()
     .describe('Optional model override for the chosen advisor provider. Pass empty string to clear override and revert to the strongest default.'),
   effort: z
-    .enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    .enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
     .optional()
-    .describe('Optional reasoning effort override for the advisor (low|medium|high|xhigh|max|ultra).'),
+    .describe('Optional reasoning effort override for the advisor (low|medium|high|xhigh|max|ultra|persistent).'),
   fallback_agent: z
     .enum(['agy', 'codex', 'claude', 'none'])
     .optional()
@@ -132,9 +132,9 @@ export const consultAdvisorSchema = z.object({
     .optional()
     .describe('Optional one-off model override for the chosen advisor provider.'),
   effort: z
-    .enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    .enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
     .optional()
-    .describe('Optional one-off reasoning effort override (low|medium|high|xhigh|max|ultra).'),
+    .describe('Optional one-off reasoning effort override (low|medium|high|xhigh|max|ultra|persistent).'),
   timeout_sec: z
     .number()
     .int()

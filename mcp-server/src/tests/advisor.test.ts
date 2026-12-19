@@ -66,7 +66,7 @@ describe('Advisor Mode', () => {
 
   it('configures the strongest callable model and effort for all three providers', () => {
     assert.deepEqual(ADVISOR_MODELS.agy, { model: 'gemini-4-neon', effort: 'xhigh' });
-    assert.deepEqual(ADVISOR_MODELS.codex, { model: 'gpt-6.2-astra', effort: 'max' });
+    assert.deepEqual(ADVISOR_MODELS.codex, { model: 'gpt-6.3-astra', effort: 'max' });
     assert.deepEqual(ADVISOR_MODELS.claude, { model: 'claude-opus-5-5', effort: 'max' });
   });
 
@@ -132,7 +132,7 @@ describe('Advisor Mode', () => {
     }
   });
 
-  it('consults Codex advisor in read-only sandbox with gpt-6.2-astra and max effort', async () => {
+  it('consults Codex advisor in read-only sandbox with gpt-6.3-astra and max effort', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'advisor-codex-'));
     try {
       process.env.CODEX_CLI_PATH = makeFakeNodeCli(
@@ -151,10 +151,10 @@ describe('Advisor Mode', () => {
       });
 
       assert.ok(!res.isError, res.content[0].text);
-      assert.match(res.content[0].text, /\[Advisor: codex \(gpt-6\.2-astra \/ max\)\]/);
+      assert.match(res.content[0].text, /\[Advisor: codex \(gpt-6\.3-astra \/ max\)\]/);
       const jsonLine = res.content[0].text.split('\n').find(l => l.trim().startsWith('{'))!;
       const payload = JSON.parse(jsonLine);
-      assert.ok(payload.argv.includes('gpt-6.2-astra'));
+      assert.ok(payload.argv.includes('gpt-6.3-astra'));
       assert.ok(payload.argv.includes('model_reasoning_effort="max"'));
       assert.ok(payload.argv.includes('--sandbox'));
       assert.ok(payload.argv.includes('read-only'));
@@ -261,7 +261,7 @@ describe('Advisor Mode', () => {
       });
       const cfgJson = JSON.parse((cfgRes.content as any)[0].text);
       assert.equal(cfgJson.active.advisor, 'codex');
-      assert.equal(cfgJson.strongest_defaults.codex.model, 'gpt-6.2-astra');
+      assert.equal(cfgJson.strongest_defaults.codex.model, 'gpt-6.3-astra');
 
       const dispatched = await client.callTool({
         name: 'consult_advisor',
@@ -277,7 +277,7 @@ describe('Advisor Mode', () => {
       });
       const doneJson = JSON.parse((done.content as any)[0].text);
       assert.equal(doneJson.status, 'succeeded');
-      assert.match(doneJson.result, /\[Advisor: codex \(gpt-6\.2-astra \/ max\)\]/);
+      assert.match(doneJson.result, /\[Advisor: codex \(gpt-6\.3-astra \/ max\)\]/);
       assert.match(doneJson.result, /ADVISOR_MCP_ADVICE_OK/);
     } finally {
       await client.close();

@@ -37,6 +37,11 @@ interface AgyModelRule {
 
 const AGY_MODEL_RULES: readonly AgyModelRule[] = [
   {
+    pattern: /^(?:gemini[ -]?)?(?:4[ -]?)?helium(?:\s*\((xhigh|high|medium|low)\)|[ -](xhigh|high|medium|low))?$/i,
+    resolveModel: () => 'gemini-helium',
+    effortGroups: [1, 2],
+  },
+  {
     pattern: /^(?:gemini[ -]?)?(4)[ -]?neon(?:\s*\((xhigh|high|medium|low)\)|[ -](xhigh|high|medium|low))?$/i,
     resolveModel: (m) => `gemini-${m[1]}-neon`,
     effortGroups: [2, 3],

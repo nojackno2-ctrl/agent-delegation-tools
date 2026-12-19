@@ -11,8 +11,8 @@ import { makeFakeAcpCli } from './helpers/fake-acp.js';
 
 describe('Delegation defaults policy', () => {
   describe('Configured models', () => {
-    it('should default AGY to Gemini 4 Hydrogen at low effort', () => {
-      assert.equal(DEFAULT_MODELS.agy.model, 'gemini-4-hydrogen');
+    it('should default AGY to Gemini Helium at low effort', () => {
+      assert.equal(DEFAULT_MODELS.agy.model, 'gemini-helium');
       assert.equal(DEFAULT_MODELS.agy.effort, 'low');
     });
 
@@ -127,6 +127,26 @@ describe('Delegation defaults policy', () => {
         assert.equal(fixed.exitCode, 0);
         const fixedState = JSON.parse(fixed.stdout);
         assert.equal(fixedState.modelId, 'gpt-oss-120b-medium');
+
+        const heliumHuman = await invokeAgy({
+          prompt: 'test',
+          model: 'Gemini Helium (XHigh)',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(heliumHuman.exitCode, 0);
+        const heliumHumanState = JSON.parse(heliumHuman.stdout);
+        assert.equal(heliumHumanState.modelId, 'gemini-helium-xhigh');
+
+        const heliumAuto = await invokeAgy({
+          prompt: 'test',
+          model: 'gemini-helium',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(heliumAuto.exitCode, 0);
+        const heliumAutoState = JSON.parse(heliumAuto.stdout);
+        assert.equal(heliumAutoState.modelId, 'gemini-helium-low');
 
         const hydroHuman = await invokeAgy({
           prompt: 'test',

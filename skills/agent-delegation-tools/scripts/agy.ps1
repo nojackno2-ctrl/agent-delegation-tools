@@ -10,7 +10,7 @@ param(
     [ValidateSet('plan', 'accept-edits', 'read-only', 'workspace-write')]
     [string]$Mode = 'plan',
 
-    [string]$Model = 'gemini-4-hydrogen',
+    [string]$Model = 'gemini-helium',
 
     [ValidateSet('low', 'medium', 'high', 'xhigh', 'max')]
     [string]$Effort,
@@ -212,6 +212,9 @@ if ($effectiveModel) {
     }
     elseif ($trimmedModel -match '^(?i)(?:gemini[ -]?pro[ -]?orchestrator(?:[ -]?carbon)?|orchestrator(?:\s*\((?:gemini[ -]?4[ -]?)?carbon\)|[ -](?:gemini[ -]?4[ -]?)?carbon)?)$') {
         $trimmedModel = 'gemini-pro-orchestrator'
+    }
+    elseif ($trimmedModel -match '^(?i)(?:gemini[ -]?)?(?:4[ -]?)?helium$') {
+        $trimmedModel = 'gemini-helium'
     }
     elseif ($trimmedModel -match '^(?i)(?:gemini[ -]?)?(\d+(?:\.\d+)?)[ -]?(neon|carbon|argon|hydrogen|flash|pro)$') {
         $trimmedModel = "gemini-$($Matches[1])-$($Matches[2].ToLowerInvariant())"

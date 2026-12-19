@@ -187,6 +187,25 @@ try {
     Assert-Equal 'gemini-4-argon' $gemini4HyphenArgs[[Array]::IndexOf($gemini4HyphenArgs, '--model') + 1] 'Hyphenated Gemini 4 Argon was not normalized.'
     Assert-Equal 'low' $gemini4HyphenArgs[[Array]::IndexOf($gemini4HyphenArgs, '--effort') + 1] 'Hyphenated effort in Gemini 4 Argon was not parsed.'
 
+    # Test Gemini Helium model normalization (auto effort, human-readable XHigh, hyphenated medium)
+    $heliumAuto = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model gemini-helium -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $heliumAuto.ExitCode ('Gemini Helium auto effort test failed: ' + ($heliumAuto.Output -join [Environment]::NewLine))
+    $heliumAutoArgs = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-helium' $heliumAutoArgs[[Array]::IndexOf($heliumAutoArgs, '--model') + 1] 'Gemini Helium model without effort failed.'
+    Assert-Equal 'low' $heliumAutoArgs[[Array]::IndexOf($heliumAutoArgs, '--effort') + 1] 'Gemini Helium model should auto-default effort to low.'
+
+    $heliumHuman = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "Gemini Helium (XHigh)" -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $heliumHuman.ExitCode ('Gemini Helium human-readable model test failed: ' + ($heliumHuman.Output -join [Environment]::NewLine))
+    $heliumHumanArgs = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-helium' $heliumHumanArgs[[Array]::IndexOf($heliumHumanArgs, '--model') + 1] 'Human-readable Gemini Helium was not normalized.'
+    Assert-Equal 'xhigh' $heliumHumanArgs[[Array]::IndexOf($heliumHumanArgs, '--effort') + 1] 'Parenthesized XHigh effort in Gemini Helium was not parsed.'
+
+    $heliumHyphen = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "gemini-helium-medium" -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $heliumHyphen.ExitCode ('Gemini Helium hyphen medium test failed: ' + ($heliumHyphen.Output -join [Environment]::NewLine))
+    $heliumHyphenArgs = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-helium' $heliumHyphenArgs[[Array]::IndexOf($heliumHyphenArgs, '--model') + 1] 'Hyphenated Gemini Helium was not normalized.'
+    Assert-Equal 'medium' $heliumHyphenArgs[[Array]::IndexOf($heliumHyphenArgs, '--effort') + 1] 'Hyphenated medium effort in Gemini Helium was not parsed.'
+
     # Test Gemini 4 Hydrogen model normalization (auto effort, human-readable XHigh, hyphenated xhigh)
     $hydroAuto = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model gemini-4-hydrogen -Prompt $env:TEST_PROMPT'
     Assert-Equal 0 $hydroAuto.ExitCode ('Gemini 4 Hydrogen auto effort test failed: ' + ($hydroAuto.Output -join [Environment]::NewLine))

@@ -1,5 +1,22 @@
 # AI handoff
 
+## 2026-12-19 Antigravity：更新 AGY／Codex／Claude 模型、AGY 預設改為 Helium 並移除本機 AI
+
+- 依使用者要求完成兩項變更：
+  - **移除本機 AI（Ollama）後端**：
+    - 刪除 `local-invoker.ts`、`local-tools.ts`、`tools/local.ts`、`tests/local.test.ts`、`tests/codex-local.test.ts`。
+    - 移除 `defaults.ts` 的 `DEFAULT_LOCAL_MODEL`／`allowedLocalModels`／`codexLocalProfile`，以及 `codex-invoker.ts`、`delegate-service.ts`、`codex.ps1` 中的 `-p ollama` 邏輯。
+    - 從 `index.ts`、`register.ts`、`tools/delegate.ts`、`tools/invokers.ts`、`mcp-jobs.test.ts`、`CLAUDE.md`、`README.md`、`SKILL.md` 移除 `invoke_local`／`list_local_models` 工具與說明（工具總數 13 → 11）。`registerAntigravitySchemas` 會自動清理舊有的 `invoke_local.json`／`list_local_models.json`。
+  - **更新可用模型與預設值**：
+    - **AGY（`agy models` 共 23 組模型／強度）**：新增 `gemini-helium`（`low`/`medium`/`high`/`xhigh`）正規化規則（`agy-invoker.ts`、`agy.ps1`），並依要求將 **AGY 預設模型改為 `gemini-helium`（effort `low`）**。其餘現行模型：`gemini-4-neon`（顧問預設 `xhigh`）、`gemini-4-carbon`、`gemini-4-hydrogen`、`gemini-pro-orchestrator-neon`、`gemini-pro-orchestrator`、`claude-opus-5-5`、`claude-sonnet-5-5`（舊別名規則保留相容）。
+    - **Codex（`~/.codex/models_cache.json`）**：新增 `gpt-6.3-astra`（支援 `low`/`medium`/`high`/`xhigh`/`max`/`ultra`/`persistent`），將 **Codex 顧問預設模型更新為 `gpt-6.3-astra`（effort `max`）**，並在 `advisor-service.ts`、`tools/advisor.ts`、`tools/invokers.ts`、`advisor.ps1` 補齊 `persistent` 思考強度支援（AGY 端自動對應為 `max`）。執行預設維持 `gpt-6.1-terra`（`low`）。
+    - **Claude Code（`2.1.352`）**：維持預設 `claude-sonnet-5-5`（`low`）、顧問 `claude-opus-5-5`（`max`）。
+- 驗證：
+  - 實機 CLI：`agy -p "Reply with HELIUM_OK" --mode plan --output-format text --print-timeout 30s --model gemini-helium --effort low` 回傳 `HELIUM_OK`（Exit 0）。Claude CLI 實測 `sonnet`/`opus` 皆回傳登入逾時（`Failed to authenticate: this login reached its time limit`），未做互動登入；Codex 未消耗額度實測 `gpt-6.3-astra`。
+  - `mcp-server`：`npm.cmd run lint`、`npm.cmd run build`、`npm.cmd test`（121/121 通過）。
+  - PowerShell：`tests/run-all.ps1`（10/10 通過）、`validate.ps1`（51 pass / 0 fail / 1 skip）。
+  - 本機註冊與同步：`node .\mcp-server\dist\register.js` 更新 8 個客戶端目標並清除舊有 `invoke_local.json`／`list_local_models.json`；`install.ps1` 同步 4 份技能副本（SHA-256 驗證通過）。既有 MCP 連線需重連／重啟才會載入新 schema 與工具清單。
+
 ## 2026-12-02 Antigravity：更新所有可用模型（AGY Gemini 4 Carbon / Orchestrator Carbon & Argon、Codex ultra effort）
 
 - 依本機最新 CLI 模型目錄全面盤點並更新所有可用模型與思考強度：

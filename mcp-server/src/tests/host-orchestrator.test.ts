@@ -169,7 +169,7 @@ describe('Host-aware routing and AGY Orchestrator mode', () => {
       });
       assert.equal(failoverRes.exitCode, 0);
       assert.equal(failoverRes.usedAgent, 'codex');
-      assert.equal(failoverRes.advisorModel, 'gpt-6.2-astra');
+      assert.equal(failoverRes.advisorModel, 'gpt-6.3-astra');
       assert.equal(failoverRes.advisorEffort, 'max');
     } finally {
       fs.rmSync(tempDir, { recursive: true, force: true });

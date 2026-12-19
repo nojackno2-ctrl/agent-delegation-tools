@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { invokeAgy } from '../services/invokers/agy-invoker.js';
 import { invokeCodex } from '../services/invokers/codex-invoker.js';
 import { invokeClaude } from '../services/invokers/claude-invoker.js';
-import { DEFAULT_LOCAL_MODEL, DEFAULT_MODELS, DEFAULT_SANDBOX } from '../core/defaults.js';
+import { DEFAULT_MODELS, DEFAULT_SANDBOX } from '../core/defaults.js';
 import { capOutputTail, generateRunId, writeRunLog } from '../core/logging.js';
 import { validateWorkDir } from '../utils/validation.js';
 
@@ -22,7 +22,7 @@ export const invokeAgySchema = z.object({
     .string()
     .optional()
     .default(DEFAULT_MODELS.agy.model)
-    .describe(`Model name. Defaults to ${DEFAULT_MODELS.agy.model}; supports gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-pro-orchestrator-neon, gemini-pro-orchestrator, gemini-pro-orchestrator-argon, claude-opus-5-5, or claude-sonnet-5-5.`),
+    .describe(`Model name. Defaults to ${DEFAULT_MODELS.agy.model}; supports gemini-helium, gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-pro-orchestrator-neon, gemini-pro-orchestrator, claude-opus-5-5, or claude-sonnet-5-5.`),
   effort: z
     .enum(['low', 'medium', 'high', 'xhigh', 'max'])
     .optional()
@@ -94,12 +94,12 @@ export const invokeCodexSchema = z.object({
     .string()
     .optional()
     .default(DEFAULT_MODELS.codex.model)
-    .describe(`Model for Codex CLI. Defaults to ${DEFAULT_MODELS.codex.model}. A local Ollama model (${DEFAULT_LOCAL_MODEL} or LOCAL_AI_MODELS) runs Codex via the "-p ollama" profile with zero OpenAI quota.`),
+    .describe(`Model for Codex CLI. Defaults to ${DEFAULT_MODELS.codex.model}.`),
   effort: z
     .string()
     .optional()
     .default(DEFAULT_MODELS.codex.effort)
-    .describe(`Reasoning effort (low|medium|high|xhigh|max|ultra). Defaults to ${DEFAULT_MODELS.codex.effort}.`),
+    .describe(`Reasoning effort (low|medium|high|xhigh|max|ultra|persistent). Defaults to ${DEFAULT_MODELS.codex.effort}.`),
   work_dir: z.string().min(1).describe('Absolute path to existing working directory.'),
   timeout_sec: z.number().int().min(0).max(86400).optional().default(0).describe('Optional timeout in seconds. Default 0 = no limit.'),
 });
