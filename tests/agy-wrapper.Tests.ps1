@@ -284,6 +284,25 @@ try {
     Assert-Equal 'gemini-pro-orchestrator-neon' $orchNeonArgs[[Array]::IndexOf($orchNeonArgs, '--model') + 1] 'Orchestrator (Neon) was not normalized.'
     Assert-True (-not ($orchNeonArgs -contains '--effort')) 'Orchestrator (Neon) must not pass --effort.'
 
+    # Test AGY 1.6.1 display names without "4" (Neon, Carbon, Hydrogen)
+    $neonNo4 = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "Gemini Neon (High)" -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $neonNo4.ExitCode ('Gemini Neon display-name test failed: ' + ($neonNo4.Output -join [Environment]::NewLine))
+    $neonNo4Args = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-4-neon' $neonNo4Args[[Array]::IndexOf($neonNo4Args, '--model') + 1] 'Gemini Neon (High) was not normalized to gemini-4-neon.'
+    Assert-Equal 'high' $neonNo4Args[[Array]::IndexOf($neonNo4Args, '--effort') + 1] 'Gemini Neon (High) effort was not parsed.'
+
+    $carbonNo4 = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "Gemini Carbon (Medium)" -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $carbonNo4.ExitCode ('Gemini Carbon display-name test failed: ' + ($carbonNo4.Output -join [Environment]::NewLine))
+    $carbonNo4Args = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-4-carbon' $carbonNo4Args[[Array]::IndexOf($carbonNo4Args, '--model') + 1] 'Gemini Carbon (Medium) was not normalized to gemini-4-carbon.'
+    Assert-Equal 'medium' $carbonNo4Args[[Array]::IndexOf($carbonNo4Args, '--effort') + 1] 'Gemini Carbon (Medium) effort was not parsed.'
+
+    $hydroNo4 = Invoke-EncodedChild '& $env:TEST_WRAPPER -AgyPath $env:TEST_CLI -WorkDir $env:TEST_WORKDIR -Model "Gemini Hydrogen (XHigh)" -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $hydroNo4.ExitCode ('Gemini Hydrogen display-name test failed: ' + ($hydroNo4.Output -join [Environment]::NewLine))
+    $hydroNo4Args = [IO.File]::ReadAllLines($argsFile, [Text.Encoding]::UTF8)
+    Assert-Equal 'gemini-4-hydrogen' $hydroNo4Args[[Array]::IndexOf($hydroNo4Args, '--model') + 1] 'Gemini Hydrogen (XHigh) was not normalized to gemini-4-hydrogen.'
+    Assert-Equal 'xhigh' $hydroNo4Args[[Array]::IndexOf($hydroNo4Args, '--effort') + 1] 'Gemini Hydrogen (XHigh) effort was not parsed.'
+
     # Test --sandbox flag is passed when SkipPermissions is used with workspace-write
     $env:FAKE_AGY_EXIT_CODE = '0'
     $env:FAKE_AGY_OUTPUT = 'sandbox test'

@@ -1,5 +1,19 @@
 # AI handoff
 
+## 2026-12-22 Antigravity：檢查所有 AI 可呼叫模型並修正 AGY 1.6.1 顯示名稱正規化
+
+- 依使用者要求重新盤點本機三大 CLI 最新可用模型：
+  - **AGY（`1.6.1`，`agy models` 共 23 組模型／強度）**：模型 ID 清單與 2026-12-19 相同（`gemini-4-neon`、`gemini-4-carbon`、`gemini-helium`（預設 `low`）、`gemini-4-hydrogen`、`gemini-pro-orchestrator-neon`、`gemini-pro-orchestrator`、`claude-opus-5-5`、`claude-sonnet-5-5`），但顯示名稱移除 `4`（改為 `Gemini Neon`、`Gemini Carbon`、`Gemini Hydrogen`）。
+    - 修正 `mcp-server/src/services/invokers/agy-invoker.ts` 與 `skills/agent-delegation-tools/scripts/agy.ps1` 的正規化規則，讓 `4` 為選填（保留舊別名 `Gemini 4 ...`／`gemini-4-...` 相容），確保 `Gemini Neon (High)`、`Gemini Carbon (Medium)`、`Gemini Hydrogen (XHigh)` 等新顯示名稱正確對應至 `gemini-4-neon`、`gemini-4-carbon`、`gemini-4-hydrogen`。
+    - 補齊單元測試：`mcp-server/src/tests/defaults.test.ts` 與 `tests/agy-wrapper.Tests.ps1`。
+  - **Codex（`codex-cli 0.179.0`，`~/.codex/models_cache.json` `fetched_at: 2026-12-21T21:00:08Z`）**：可見模型與 2026-12-19 相同（`gpt-6.3-astra`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-terra`、`gpt-6.1-sol`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`、`gpt-5.6-luna`），預設維持 `gpt-6.1-terra`（`low`）、顧問維持 `gpt-6.3-astra`（`max`）。
+  - **Claude Code（`2.1.352`）**：版本與預設（`claude-sonnet-5-5` `low`／顧問 `claude-opus-5-5` `max`）未變；實測 `claude -p "Reply OK" --model opus --effort low --max-turns 1` 仍回傳登入逾時（`Failed to authenticate: this login reached its time limit and cannot be renewed`），未做互動登入。
+  - 更新 `README.md` 模型盤點日期與 AGY 顯示名稱說明。
+- 驗證：
+  - `mcp-server`：`npm.cmd run lint`、`npm.cmd run build`、`npm.cmd test`（121/121 通過）。
+  - PowerShell：`tests/run-all.ps1`（10/10 通過）、`validate.ps1`（51 pass / 0 fail / 1 skip）。
+  - 技能同步：`install.ps1` 已同步 `scripts\agy.ps1` 至 4 份個人技能副本（SHA-256 驗證通過）。未更動 MCP 工具 schema／預設值，既有 MCP 連線重啟後才會載入新版 `dist`。
+
 ## 2026-12-19 Antigravity：更新 AGY／Codex／Claude 模型、AGY 預設改為 Helium 並移除本機 AI
 
 - 依使用者要求完成兩項變更：

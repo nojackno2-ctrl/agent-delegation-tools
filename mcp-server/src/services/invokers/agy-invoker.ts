@@ -42,14 +42,14 @@ const AGY_MODEL_RULES: readonly AgyModelRule[] = [
     effortGroups: [1, 2],
   },
   {
-    pattern: /^(?:gemini[ -]?)?(4)[ -]?neon(?:\s*\((xhigh|high|medium|low)\)|[ -](xhigh|high|medium|low))?$/i,
-    resolveModel: (m) => `gemini-${m[1]}-neon`,
-    effortGroups: [2, 3],
+    pattern: /^(?:gemini[ -]?)?(?:4[ -]?)?neon(?:\s*\((xhigh|high|medium|low)\)|[ -](xhigh|high|medium|low))?$/i,
+    resolveModel: () => 'gemini-4-neon',
+    effortGroups: [1, 2],
   },
   {
-    pattern: /^(?:gemini[ -]?)?(4)[ -]?carbon(?:\s*\((high|medium|low)\)|[ -](high|medium|low))?$/i,
-    resolveModel: (m) => `gemini-${m[1]}-carbon`,
-    effortGroups: [2, 3],
+    pattern: /^(?:gemini[ -]?)?(?:4[ -]?)?carbon(?:\s*\((high|medium|low)\)|[ -](high|medium|low))?$/i,
+    resolveModel: () => 'gemini-4-carbon',
+    effortGroups: [1, 2],
   },
   {
     pattern: /^(?:gemini[ -]?)?(4)[ -]?argon(?:\s*\((high|medium|low)\)|[ -](high|medium|low))?$/i,
@@ -57,9 +57,9 @@ const AGY_MODEL_RULES: readonly AgyModelRule[] = [
     effortGroups: [2, 3],
   },
   {
-    pattern: /^(?:gemini[ -]?)?(4)[ -]?hydrogen(?:\s*\((xhigh|high|medium|low)\)|[ -](xhigh|high|medium|low))?$/i,
-    resolveModel: (m) => `gemini-${m[1]}-hydrogen`,
-    effortGroups: [2, 3],
+    pattern: /^(?:gemini[ -]?)?(?:4[ -]?)?hydrogen(?:\s*\((xhigh|high|medium|low)\)|[ -](xhigh|high|medium|low))?$/i,
+    resolveModel: () => 'gemini-4-hydrogen',
+    effortGroups: [1, 2],
   },
   {
     pattern: /^(?:gemini[ -]?pro[ -]?orchestrator[ -]?neon|orchestrator(?:\s*\((?:gemini[ -]?4[ -]?)?neon\)|[ -](?:gemini[ -]?4[ -]?)?neon))$/i,

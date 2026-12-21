@@ -216,6 +216,9 @@ if ($effectiveModel) {
     elseif ($trimmedModel -match '^(?i)(?:gemini[ -]?)?(?:4[ -]?)?helium$') {
         $trimmedModel = 'gemini-helium'
     }
+    elseif ($trimmedModel -match '^(?i)(?:gemini[ -]?)?(?:4[ -]?)?(neon|carbon|hydrogen)$') {
+        $trimmedModel = "gemini-4-$($Matches[1].ToLowerInvariant())"
+    }
     elseif ($trimmedModel -match '^(?i)(?:gemini[ -]?)?(\d+(?:\.\d+)?)[ -]?(neon|carbon|argon|hydrogen|flash|pro)$') {
         $trimmedModel = "gemini-$($Matches[1])-$($Matches[2].ToLowerInvariant())"
     }

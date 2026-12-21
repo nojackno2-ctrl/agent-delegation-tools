@@ -251,6 +251,34 @@ describe('Delegation defaults policy', () => {
         assert.equal(orchNeon.exitCode, 0);
         const orchNeonState = JSON.parse(orchNeon.stdout);
         assert.equal(orchNeonState.modelId, 'gemini-pro-orchestrator-neon');
+
+        // AGY 1.6.1 display names without "4"
+        const neonNo4 = await invokeAgy({
+          prompt: 'test',
+          model: 'Gemini Neon (High)',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(neonNo4.exitCode, 0);
+        assert.equal(JSON.parse(neonNo4.stdout).modelId, 'gemini-4-neon-high');
+
+        const carbonNo4 = await invokeAgy({
+          prompt: 'test',
+          model: 'Gemini Carbon (Medium)',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(carbonNo4.exitCode, 0);
+        assert.equal(JSON.parse(carbonNo4.stdout).modelId, 'gemini-4-carbon-medium');
+
+        const hydroNo4 = await invokeAgy({
+          prompt: 'test',
+          model: 'Gemini Hydrogen (Low)',
+          workDir: tempDir,
+          agyPath: agyCmd,
+        });
+        assert.equal(hydroNo4.exitCode, 0);
+        assert.equal(JSON.parse(hydroNo4.stdout).modelId, 'gemini-4-hydrogen-low');
       } finally {
         fs.rmSync(tempDir, { recursive: true, force: true });
       }
