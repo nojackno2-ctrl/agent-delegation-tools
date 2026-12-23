@@ -42,7 +42,7 @@ To avoid configuration drift between the TypeScript MCP implementation and the P
   - `10`: **Single provider quota exceeded** (`QUOTA_EXCEEDED`)
   - `75`: **All providers depleted / recursive delegation refused** (`ALL_DEPLETED`)
   - `78`: **Configuration / authentication error** (`CONFIG_AUTH_ERROR`)
-  - `79`: **Environment failure** (`ENVIRONMENT_FAILURE`, e.g., Codex Windows sandbox setup failed)
+  - `79`: **Environment failure** (`ENVIRONMENT_FAILURE`, e.g., Codex Windows sandbox setup failed, or Codex endpoint unreachable for 90s — configurable via `AGENT_DELEGATION_NETWORK_STALL_SEC`)
   - `124`: **Execution timeout** (`TIMEOUT`)
   - `130`: **Cancelled** (`CANCELLED`)
 
@@ -73,8 +73,10 @@ Desktop MCP hosts (such as Claude Desktop and VS Code) enforce hard internal req
 
 To bridge this constraint:
 - `delegate_task` and `delegate_parallel` default to `async: true`, dispatching the subagent to a background worker and immediately returning an alphanumeric `job_id`.
-- Host agents poll `get_job_result(job_id, wait_sec)` where `wait_sec` defaults to 25s (clamped to a maximum of 50s) until the job status reaches `succeeded`, `failed`, `timed_out`, or `cancelled`.
-- `get_job_status` allows listing all tracked jobs or checking lightweight status without blocking.
-- `cancel_job(job_id)` sends an abort signal to the running task and cleans up the child process tree using `taskkill /PID <pid> /T /F` (with native fallback).
-- Retained completed jobs: Up to 50 finished jobs are retained in-memory for up to 1 hour (pruned by age and count).
-- Full process output logs are written to `$TEMP/agent-delegation-logs/<runId>-<agent>.log`, and tool responses provide a tail-truncated view (up to 20,000 characters) pointing to the full log path.
+- Host agents issue **one `get_job_result(job_id, wait_sec)` poll per job at a time**, using `wait_sec=50` for long jobs (`wait_sec` defaults to 25s and values above 50 are clamped to `0–50`), until the job reaches `succeeded`, `failed`, `timed_out`, `cancelled`, or `interrupted`.
+- While running, responses include `elapsedSec` and (once output has arrived) `idleSec` and `lastLine`; `delegate_parallel` adds `progress` (e.g., `"3/5 done"`), per-task states, and a `queued` count so callers do not need to tail logs or sleep.
+- `get_job_status` lists this process's jobs (without `job_id`) or returns a compact brief without outputs. `cancel_job(job_id)` aborts the task, terminates the child process tree using `taskkill /PID <pid> /T /F` (with native fallback), and returns a brief.
+- **Persistence & retention**: Job records are atomically written to `<logsDir>/jobs/<job_id>.json`, where `<logsDir>` honors `AGENT_DELEGATION_LOG_DIR` (absolute path) or defaults to the tmp log directory. Finished jobs are retained on disk for **7 days** and survive server restarts. Running jobs do **not** survive restarts: if the owning PID is no longer alive, lookups report status `interrupted` so the caller can inspect the working tree and re-dispatch.
+- **Compact structured payloads & response budget**: Job responses and synchronous `delegate_parallel` responses emit compact JSON within a `32000`-char total budget (`MAX_RESPONSE_CHARS`). `delegate_parallel` returns a structured `tasks` array directly (no stringified JSON inside `result`), sharing the remaining budget fairly and tail-truncating large outputs; pass `task_index` (0-based) to fetch a single task with the full budget. Duplicate polls for the same finished `(job_id, task_index)` within 30s return a brief unless `refetch=true`.
+- **Input tolerance & invoker safeguards**: Arguments accept `task`→`prompt` and `provider`→`agent` aliases (explicit canonical names win). `codex_ephemeral` / `ephemeral` default to `true`; `false` drops `--ephemeral` for Codex goal tools. Codex kills the process tree with exit `79` after 90s stuck on `ERROR: Reconnecting... waiting for network` before any progress (`AGENT_DELEGATION_NETWORK_STALL_SEC`, `0` disables). In write sandboxes, `delegate_task` prepends a git-status/diff hand-off note when failing over after an attempt ran longer than 20s.
+- Full process output logs are written to `<logsDir>/<runId>-<agent>.log`, and tool responses provide a tail-truncated view pointing to the full log path.

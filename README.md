@@ -176,8 +176,10 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
   - `work_dir` (string, 必填): 絕對路徑，必須是既存目錄
   - `async` (boolean, 可選): 預設 `true`，立即傳回 `job_id`；`false` 同步等待
   - `timeout_sec` (number, 可選): 預設 `0` 不限執行時間；正值設定子代理逾時
+  - `codex_ephemeral` (boolean, 可選): 預設 `true`；設為 `false` 時移除 `--ephemeral`（Codex goal tools 如 `create_goal`/`update_goal` 需要 persistent thread）
   - `agy_model` / `codex_model` / `claude_model`: 模型覆寫參數
   - `agy_effort`: Antigravity 思考強度 (`"low"` | `"medium"` | `"high"`)
+  - 亦相容別名 `task`→`prompt`、`provider`→`agent`（顯式正式名稱優先）。
 
 ### 3. `delegate_parallel`（多任務並行 Worker Pool）
 同時分發多項子代理任務並行處理，保持原始索引與輸出摘要。
@@ -188,14 +190,17 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
   - `max_concurrency` (number, 可選): 最大並行工作進程數（預設 4，上限 16）
   - `work_dir` (string, 必填): 絕對路徑，必須是既存目錄
   - `async` (boolean, 可選): 預設 `true`，傳回整批工作的 `job_id`
+  - `codex_ephemeral` (boolean, 可選): 預設 `true`；`false` 移除 `--ephemeral`
+  - 亦相容別名 `provider`→`agent`（顯式正式名稱優先）。
 
 ### 4. `invoke_agy`（直接呼叫 Antigravity CLI）
 - **參數**：`prompt`, `mode` (`"plan"` | `"accept-edits"` | `"read-only"` | `"workspace-write"`)，`model`, `effort`, `work_dir`（必填、絕對且既存目錄）, `timeout_sec`, `async`（預設 `false`）
 
 ### 5. `invoke_codex`（直接呼叫 OpenAI Codex CLI）
-- **參數**：`prompt`, `sandbox` (`"read-only"` | `"workspace-write"` | `"danger-full-access"`), `model`, `effort`, `work_dir`（必填、絕對且既存目錄）, `timeout_sec`, `async`（預設 `false`）
+- **參數**：`prompt`（別名 `task`）, `sandbox` (`"read-only"` | `"workspace-write"` | `"danger-full-access"`), `model`, `effort`, `ephemeral` (預設 `true`；`false` 移除 `--ephemeral` 以支援 goal tools), `work_dir`（必填、絕對且既存目錄）, `timeout_sec`, `async`（預設 `false`）
 - 寫入模式使用 `--approve-for-me` 自動審核；目前 Codex CLI 由此旗標隱含 `workspace-write`，wrapper 不會再同傳互斥的 `--sandbox workspace-write`。唯讀模式仍顯式傳 `--sandbox read-only`。
 - 主機側 resolver 優先選擇同時包含 `codex.exe` 與匹配 `codex-code-mode-host.exe` 的 Desktop bundle；缺少 companion 的 `~\.codex\.sandbox-bin` 只作 fallback，避免工具呼叫 fail closed 後模型仍誤報完成。
+- **網路卡死快速失敗**：若 Codex 尚未開始工作，且 `ERROR: Reconnecting... waiting for network` 持續重複出現滿 90 秒，會終止行程樹並回傳退出碼 `79` 以便 `delegate_task` 切換備援（可用環境變數 `AGENT_DELEGATION_NETWORK_STALL_SEC` 覆寫，`0` 停用）。
 
 ### 6. `invoke_claude`（直接呼叫 Anthropic Claude Code CLI）
 - **參數**：`prompt`, `mode`, `context` (`"isolated"` 預設 | `"project"`), `model`, `effort`, `session_id`, `resume`, `work_dir`（必填、絕對且既存目錄）, `timeout_sec`, `async`（預設 `false`）
@@ -204,7 +209,8 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 - **參數**：`job_id`（可選）；省略時列出所有仍保留的工作，指定時回傳該工作狀態摘要。
 
 ### 8. `get_job_result`（輪詢工作結果）
-- **參數**：`job_id`（必填）、`wait_sec`（預設 25，範圍 0–50 秒）。`0` 立即查詢；等待時間用完仍在執行時，繼續輪詢同一個 ID。
+- **參數**：`job_id`（必填）、`wait_sec`（預設 25，大於 50 會被 clamp 到 `0–50` 秒）、`task_index`（可選，0 起算，只取 `delegate_parallel` 中單一已完成任務並享有完整預算）、`refetch`（預設 `false`）。`0` 立即查詢；等待時間用完仍在執行時，繼續輪詢同一個 ID。
+- **重複輪詢保護**：同一 `(job_id, task_index)` 在完整結果回傳後 30 秒內再次查詢，只回傳精簡摘要與提示；傳 `refetch=true` 可立即重取完整內容。
 
 ### 9. `cancel_job`（取消與清理）
 - **參數**：`job_id`（必填）；終止該工作的子行程樹，取消退出碼為 `130`。
@@ -225,11 +231,11 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 Desktop MCP 主機有自己的請求逾時限制，會忽略 `MCP_TOOL_TIMEOUT`；子代理的 `timeout_sec=0` 也無法取消主機限制。因此長任務應採「派工 → 輪詢」：
 
 1. 呼叫 `delegate_task` 或 `delegate_parallel`，預設 `async=true`，立即取得 `job_id`。所有派工與 `invoke_*` 呼叫都必須傳入絕對且既存目錄的 `work_dir`。
-2. 呼叫 `get_job_result({"job_id":"<JOB_ID>","wait_sec":25})`；單次最多等 50 秒。狀態是 `running` 時繼續輪詢，直到 `succeeded`、`failed`、`timed_out` 或 `cancelled`。收到 ID 只代表已派工，不能當成成功。
-3. 用 `get_job_status` 列出工作或查摘要；需要停止時呼叫 `cancel_job`，它會終止子行程樹。
-4. 結果包含 `attempts` 容錯切換歷史，可追查每個後端嘗試及失敗原因。過長輸出保留尾端（tail-truncated），並附完整 log 檔路徑；檢查結果時必要可讀取完整 log。
+2. 每個工作同一時間只發一次 `get_job_result` 輪詢，長任務建議 `get_job_result({"job_id":"<JOB_ID>","wait_sec":50})`（`wait_sec` 超過 50 會 clamp 到 50）。執行中回應會包含 `elapsedSec` 與（有輸出時）`idleSec`、`lastLine`，`delegate_parallel` 另含 `progress`（如 `"3/5 done"`）與逐任務狀態／`queued` 數量，不需另外讀 log 或 sleep。直到狀態為 `succeeded`、`failed`、`timed_out`、`cancelled` 或 `interrupted`（伺服器於執行中停止，請先檢查 worktree）。收到 ID 只代表已派工，不能當成成功。
+3. 用 `get_job_status` 列出本行程的工作或查摘要；需要停止時呼叫 `cancel_job`，它會終止子行程樹並回傳精簡摘要。
+4. 回應採用精簡 JSON（無縮排），總長度預算為 `32000` 字元：單一任務只於失敗或多次嘗試時附精簡 `attempts`（無重複 `outputTail`）；`delegate_parallel` 直接回傳結構化 `tasks` 陣列（不再包一層字串化 JSON），超額時公平分配預算並保留尾端，可搭配 `task_index` 單獨讀取某個任務。寫入模式下若前次嘗試超過 20 秒後才容錯切換，`delegate_task` 會自動加上 hand-off 提示，要求下一個代理先檢查 `git status` / `git diff`。
 
-`invoke_agy`、`invoke_codex`、`invoke_claude` 預設同步（`async=false`），長任務請明確傳 `async=true`，再使用同一套輪詢流程。`delegate_*` 也可傳 `async=false` 同步等待，但仍受主機請求逾時限制。完成工作在記憶體中保留 1 小時，最多 50 筆；執行中的工作不因保留期限被移除。主機重啟／重新連線載入新 Server 時，記憶體工作列表不會持久保存。
+`invoke_agy`、`invoke_codex`、`invoke_claude` 預設同步（`async=false`），長任務請明確傳 `async=true`，再使用同一套輪詢流程。`delegate_*` 也可傳 `async=false` 同步等待，但仍受主機請求逾時限制。工作結果以原子寫入保存於 `<logsDir>/jobs/<job_id>.json`（`AGENT_DELEGATION_LOG_DIR` 可指定絕對路徑，預設為系統 tmp 下的 log 目錄），在磁碟上保留 **7 天**，可跨伺服器重啟查詢；**執行中的工作不會跨重啟保留**（若原擁有行程已結束，狀態會標記為 `interrupted`）。
 
 ## 沙箱邊界與 Windows 疑難排解
 
@@ -254,7 +260,7 @@ takeown /F <repo> /R /D Y
 | `10` | **單一供應商額度耗盡 (Single provider quota exceeded)** | 調度器嘗試健康備援；勿以私人 API Key 盲目重試。 |
 | `75` | **所有供應商耗盡／拒絕遞迴委派 (All providers depleted / recursive delegation refused)** | 等待額度重置或移除遞迴派工；勿繞過深度防護。 |
 | `78` | **設定／認證錯誤 (Config/auth error)** | 修復設定或執行對應登入；不當成額度耗盡。 |
-| `79` | **環境失敗 (Environment failure)** | 例如 Codex Windows 沙箱設定失敗；調度器會切換備援 (fails over)，查看 `attempts` 並修復環境。 |
+| `79` | **環境失敗 (Environment failure)** | 例如 Codex Windows 沙箱設定失敗，或 Codex 連續 90 秒無法連上 API endpoint（`AGENT_DELEGATION_NETWORK_STALL_SEC`）；調度器會切換備援 (fails over)，查看 `attempts` 並修復環境。 |
 | `124` | **逾時 (Timeout)** | 子代理 `timeout_sec` / `-TimeoutSec` 預設 `0` 不限時；正值限制執行，配額查詢另有逾時。 |
 | `130` | **取消 (Cancelled)** | 使用者或呼叫端取消；子行程樹已終止。 |
 

@@ -16,7 +16,7 @@ export interface InvokeAgyOptions {
   outFile?: string;
   timeoutSec?: number;
   signal?: AbortSignal;
-  onProgress?: (agent: string) => void;
+  onProgress?: (agent: string, text?: string) => void;
   agyPath?: string;
   skipPermissions?: boolean;
 }
@@ -188,7 +188,7 @@ export async function invokeAgy(options: InvokeAgyOptions): Promise<ExecutionRes
     skipPermissions: options.skipPermissions,
     timeoutMs,
     signal: options.signal,
-    onProgress: () => options.onProgress?.('agy'),
+    onProgress: (text) => options.onProgress?.('agy', text),
   });
 
   const combinedOutput = result.stdout + (result.stderr ? '\n' + result.stderr : '');

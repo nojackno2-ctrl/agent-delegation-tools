@@ -38,7 +38,7 @@ setTimeout(() => { console.log('FAKE_JOB_DONE'); }, slow ? 60000 : 400);
     : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
-  Object.assign(env, { CODEX_CLI_PATH: executable, AGENT_DELEGATION_DEPTH: '0', FAKE_JOB_PID_FILE: pidFile });
+  Object.assign(env, { CODEX_CLI_PATH: executable, AGENT_DELEGATION_DEPTH: '0', FAKE_JOB_PID_FILE: pidFile, AGENT_DELEGATION_LOG_DIR: path.join(dir, 'logs') });
   const transport = new StdioClientTransport({ command: process.execPath, args: [serverPath], env, stderr: 'pipe' });
   const client = new Client({ name: 'fake-job-tests', version: '1.0' });
   await client.connect(transport);
@@ -68,14 +68,21 @@ test('stdio advertises job schemas and dispatches async invoker/default delegate
     }
     const pollSchema = tools.find(tool => tool.name === 'get_job_result')!.inputSchema.properties!.wait_sec as { default: number; maximum: number };
     assert.equal(pollSchema.default, 25);
-    assert.equal(pollSchema.maximum, 50);
+    assert.equal(pollSchema.maximum, undefined);
+    for (const name of ['delegate_task', 'invoke_codex', 'invoke_agy', 'invoke_claude']) {
+      const schema = tools.find(tool => tool.name === name)!.inputSchema;
+      assert.ok(!schema.required?.includes('prompt'));
+      assert.match((schema.properties!.prompt as { description: string }).description, /^Required\./);
+    }
+    const missing = await server.client.callTool({ name: 'invoke_codex', arguments: { work_dir: server.dir } });
+    assert.match(JSON.stringify(missing), /prompt/i);
     for (const name of ['invoke_codex', 'delegate_task']) {
       const dispatched = json(await server.client.callTool({ name, arguments: {
-        prompt: 'quick', work_dir: server.dir, ...(name === 'invoke_codex' ? { async: true } : { balance_quota: false, agent: 'codex', fallback_agent: 'none' }),
+        task: 'quick', work_dir: server.dir, ...(name === 'invoke_codex' ? { async: true } : { balance_quota: false, provider: 'codex', fallback_agent: 'none' }),
       } }));
       assert.equal(dispatched.status, 'running');
       assert.ok(dispatched.job_id);
-      const completed = json(await server.client.callTool({ name: 'get_job_result', arguments: { job_id: dispatched.job_id, wait_sec: 5 } }));
+      const completed = json(await server.client.callTool({ name: 'get_job_result', arguments: { job_id: dispatched.job_id, wait_sec: 120 } }));
       assert.equal(completed.status, 'succeeded');
       assert.equal(completed.exitCode, 0);
       assert.match(completed.result, /FAKE_JOB_DONE/);
@@ -83,6 +90,25 @@ test('stdio advertises job schemas and dispatches async invoker/default delegate
     const statuses = json(await server.client.callTool({ name: 'get_job_status' }));
     assert.equal(statuses.length, 2);
   } finally { await server.close(); }
+});
+
+test('stdio 重新啟動後可取回已完成的工作', async () => {
+  const server = await fakeServer();
+  let client: Client | undefined;
+  try {
+    const dispatched = json(await server.client.callTool({ name: 'invoke_codex', arguments: { prompt: 'quick', work_dir: server.dir, async: true } }));
+    const first = json(await server.client.callTool({ name: 'get_job_result', arguments: { job_id: dispatched.job_id, wait_sec: 5 } }));
+    assert.equal(first.status, 'succeeded');
+    await server.client.close();
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
+    env.AGENT_DELEGATION_LOG_DIR = path.join(server.dir, 'logs');
+    client = new Client({ name: 'restart-test', version: '1.0' });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverPath], env, stderr: 'pipe' }));
+    const response = await client.callTool({ name: 'get_job_result', arguments: { job_id: dispatched.job_id, wait_sec: 0 } });
+    assert.equal(json(response).status, 'succeeded');
+    assert.match(JSON.stringify(response), /FAKE_JOB_DONE/);
+  } finally { await client?.close(); await server.close(); }
 });
 
 test('stdio synchronous request emits progress and MCP cancellation kills its fake child', async () => {

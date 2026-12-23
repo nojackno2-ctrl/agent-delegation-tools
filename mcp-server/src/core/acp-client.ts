@@ -14,7 +14,7 @@ export interface AcpPromptOptions {
   skipPermissions?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
-  onProgress?: () => void;
+  onProgress?: (text?: string) => void;
 }
 
 interface JsonRpcMessage {
@@ -197,7 +197,7 @@ export async function runAcpPrompt(options: AcpPromptOptions): Promise<Execution
         msg = JSON.parse(trimmed);
       } catch {
         rawStdoutLines.push(trimmed);
-        options.onProgress?.();
+        options.onProgress?.(trimmed);
         return;
       }
 
@@ -238,12 +238,21 @@ export async function runAcpPrompt(options: AcpPromptOptions): Promise<Execution
       }
 
       if (msg.method === 'session/update') {
-        options.onProgress?.();
         const update = msg.params?.update;
+        let text: string | undefined;
         if (update?.sessionUpdate === 'agent_message_chunk') {
-          const text = extractChunkText(update.content);
-          if (text) assistantChunks.push(text);
+          const extracted = extractChunkText(update.content);
+          if (extracted) {
+            assistantChunks.push(extracted);
+            text = extracted;
+          }
+        } else if (update?.content !== undefined) {
+          const extracted = extractChunkText(update.content);
+          if (extracted) text = extracted;
+        } else if (typeof update?.text === 'string' && update.text) {
+          text = update.text;
         }
+        options.onProgress?.(text);
       }
     };
 
@@ -269,7 +278,7 @@ export async function runAcpPrompt(options: AcpPromptOptions): Promise<Execution
 
     child.stderr?.on('data', (chunk: Buffer) => {
       stderrChunks.push(chunk);
-      options.onProgress?.();
+      options.onProgress?.(chunk.toString('utf8'));
     });
 
     let rpcError: Error | null = null;

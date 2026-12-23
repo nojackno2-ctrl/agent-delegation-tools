@@ -10,6 +10,7 @@ import { configureAdvisorSchema, consultAdvisorSchema } from './tools/advisor.js
 import { getJobStatusSchema, getJobResultSchema, cancelJobSchema } from './tools/jobs.js';
 import { ADVISOR_MODELS, DEFAULT_MODELS } from './core/defaults.js';
 import { buildDelegationPolicy } from './index.js';
+import { relaxAdvertisedSchema } from './utils/normalize-arguments.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -74,7 +75,7 @@ export const tools = [
   },
   {
     name: 'get_job_result',
-    description: 'Poll a job for status and result; wait_sec defaults to 25, maximum 50 seconds. Repeat while running.',
+    description: 'Wait up to wait_sec (default 25, max 50) for a job; returns progress while running and the result when finished. Issue one poll per job at a time. Use task_index for one parallel task and refetch=true to retrieve a recent result again.',
     schema: getJobResultSchema,
   },
   {
@@ -271,7 +272,7 @@ export function registerAntigravitySchemas(home: string) {
   fs.mkdirSync(mcpDir, { recursive: true });
 
   for (const t of tools) {
-    const rawSchema = zodToJsonSchema(t.schema, { target: 'openApi3' }) as any;
+    const rawSchema = relaxAdvertisedSchema(t.name, zodToJsonSchema(t.schema, { target: 'openApi3' }) as any);
     const toolJson = {
       name: t.name,
       description: t.description,

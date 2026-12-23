@@ -18,7 +18,7 @@ export interface InvokeClaudeOptions {
   outFile?: string;
   timeoutSec?: number;
   signal?: AbortSignal;
-  onProgress?: (agent: string) => void;
+  onProgress?: (agent: string, text?: string) => void;
   claudePath?: string;
 }
 
@@ -85,7 +85,7 @@ export async function invokeClaude(options: InvokeClaudeOptions): Promise<Execut
     timeoutMs,
     signal: options.signal,
     onStdout: () => options.onProgress?.('claude'),
-    onStderr: () => options.onProgress?.('claude'),
+    onStderr: (chunk) => options.onProgress?.('claude', chunk),
   });
 
   let outputText = result.stdout;

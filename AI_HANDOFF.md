@@ -3,10 +3,32 @@
 ## Current state
 
 - Native TypeScript/Node MCP server and PowerShell wrappers delegate to AGY, Codex, and Claude with quota-aware routing. Defaults (all effort `low`): `gemini-helium` / `gpt-6.1-terra` / `claude-sonnet-5-5`. Advisor defaults: `gemini-4-neon` (`xhigh`) / `gpt-6.3-astra` (`max`) / `claude-opus-5-5` (`max`).
-- Eleven tools: get_agent_quotas, delegate_task, delegate_parallel, consult_advisor, configure_advisor, invoke_agy, invoke_codex, invoke_claude, get_job_status, get_job_result, cancel_job. delegate_* and consult_advisor default to async=true; poll get_job_result (wait_sec default 25, max 50). invoke_* default to synchronous.
+- Eleven tools: get_agent_quotas, delegate_task, delegate_parallel, consult_advisor, configure_advisor, invoke_agy, invoke_codex, invoke_claude, get_job_status, get_job_result, cancel_job. delegate_* and consult_advisor default to async=true; poll get_job_result (wait_sec default 25, clamped to 50; task_index / refetch). Finished jobs are kept 7 days on disk in <logs dir>/jobs; running jobs die with the server. invoke_* default to synchronous.
 - Build/test from mcp-server: npm install; npm run build; npm run lint; npm test (rebuilds dist, so never run two at once). From repo root: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/run-all.ps1. PowerShell wrappers live only in skills/agent-delegation-tools/scripts; install.ps1 syncs the personal copies.
-- Known open issues: reconnect hosts after rebuilding; desktop request timeouts require dispatch/poll; AGY /usage takes about 3-6 s; Codex sandbox ACL setup can fail for orphaned repo ownership; read-only nested MCP calls can require approval. Only Codex workspace-write provides OS sandbox confinement; AGY/Claude write modes skip prompts.
+- Known open issues: reconnect hosts after rebuilding; desktop request timeouts require dispatch/poll; AGY /usage takes about 3-6 s; Codex sandbox ACL setup can fail for orphaned repo ownership; read-only nested MCP calls can require approval; a Claude CLI child whose last message answers a background-task notice loses its real report (seen once); Codex 0.180 warns that `-c model_reasoning_effort` is deprecated in favour of `--effort` (still works); run logs (*.log) are never pruned; Codex can exit 0 after reporting it could not write any file (two jobs in the history, cause unknown, not reproduced), so exit 0 never proves a change was made; if a dead server's PID is reused, its job shows as running under another owner. Only Codex workspace-write provides OS sandbox confinement; AGY/Claude write modes skip prompts.
 - Older history (before 2026-11-26): [docs/handoff-archive.md](docs/handoff-archive.md). Read it only when a past decision matters. When this file grows past about ten dated entries, move the oldest there verbatim.
+
+## 2026-12-23 Claude（調度）＋ Codex／AGY（實作）：依歷史對話紀錄改良工作輪詢與結果回傳
+
+- **依據**：用本機腳本統計三家 CLI 的對話紀錄。實際使用幾乎都來自 Claude 主機（780 次呼叫），AGY 主機只有少量，Codex 主機沒有任何委派呼叫，所以結論主要反映 Claude 主機的用法。
+- **發現的問題**：
+  - 已完成工作的回應共 198 萬字元，真正的輸出約 47 萬；其餘是重複的 `attempts` 與 JSON 裡再包 JSON。161 次取回中有 45 次是 30 秒內重複取同一份。
+  - 完成的結果只保留 1 小時。至少 3 批工作在 15 分鐘內就完成，但父代理 1 小時後才來拿，只能重做。
+  - 執行中看不到任何進度，父代理改用 `sleep` 迴圈和偷看 log。
+  - Codex 設定指向沒在跑的端點時會無限重連，一批工作卡了 18 分鐘才被人發現（Codex 0.180 仍可重現）。
+  - `task`、`provider`、`wait_sec` 超過 50 等參數錯誤；其中 `provider` 會被默默忽略。
+- **改動**（MCP 版本 1.2.0，PowerShell wrapper 未動）：
+  - `tools/job-presenter.ts`：精簡 JSON、`delegate_parallel` 直接回傳 `tasks`、總長上限 32000（以序列化後長度計，大輸出均分並保留尾端）、`task_index` 取單一任務（執行中也可取已完成的）、30 秒內重複輪詢只回摘要（`refetch=true` 可重取）。
+  - `services/jobs/job-store.ts`：工作寫入磁碟保留 7 天；伺服器中途消失時狀態為 `interrupted`，批次中已完成的任務仍可取回；其他伺服器行程的工作可查詢但不能取消。
+  - 執行中回應加上 `elapsedSec`、`idleSec`、`lastLine`、`progress`、`queued`。
+  - Codex 開始工作前，若第一次出現 `waiting for network` 滿 90 秒後又再出現一次，就終止並回傳 `79`，交給容錯切換。刻意不用計時器，避免網路恢復後模型安靜思考時被誤殺（`AGENT_DELEGATION_NETWORK_STALL_SEC`，`0` 停用）。成功的執行也常出現 `failed to connect to Responses WebSocket`，不可拿來判斷。
+  - 寫入模式下前一個代理執行超過 20 秒才失敗時，接手者的提示會要求先檢查 `git status`／`git diff`。
+  - 參數別名 `task`→`prompt`、`provider`→`agent`；公布的 schema 同步放寬，因為有些主機會先依 schema 擋下。
+  - `codex_ephemeral=false`（`invoke_codex` 為 `ephemeral=false`）：Codex 目標工具需要持久執行緒。
+  - `AGENT_DELEGATION_LOG_DIR` 可改 log 位置；測試改用暫存目錄，不再把假 log 寫進真實資料夾。
+- **放棄的做法**：原本要在 Codex 提示加上「請用相對路徑，真實路徑在沙箱外」。在 C: 的非暫存 junction 以 Codex 0.180 實測，用真實絕對路徑也能寫入，因此移除。歷史上「退出碼 0 但沒寫入」的兩個工作原因仍未查明。
+- 驗證：`npm run lint`、`npm test`（154/154，前後真實 log 資料夾檔案數不變）、`tests/run-all.ps1`（10/10）、`validate.ps1`（52 pass／0 fail／1 skip）。用新版 `dist` 實機測試：AGY＋Codex 真實批次完成後重啟伺服器仍取回同一 `job_id`；端點設為關閉的埠時回傳 `79`（時限設 15 秒）；強制結束伺服器後由另一個伺服器讀到 `interrupted`。`ephemeral=false` 時真實 Codex 的 `create_goal` 成功，預設時失敗；重放 161 筆歷史回應：1,976,397 → 458,591 字元（少 76.8%）；不含當時因過大被主機擋下的回應，且輸出已被舊版限制在每項 2 萬字元。
+- 未驗證：真實額度耗盡時的交接提示與 90 秒預設時限只用假 CLI 或縮短時限測過。既有 MCP 連線需重啟才會載入新版。
 
 ## 2026-12-23 Claude（調度）＋ AGY／Codex（實作）：AGY 額度池依模型分開判斷
 

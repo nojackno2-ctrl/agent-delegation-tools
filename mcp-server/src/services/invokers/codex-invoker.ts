@@ -18,12 +18,53 @@ export interface InvokeCodexOptions {
   outFile?: string;
   timeoutSec?: number;
   signal?: AbortSignal;
-  onProgress?: (agent: string) => void;
+  onProgress?: (agent: string, text?: string) => void;
   codexPath?: string;
   approveForMe?: boolean;
+  ephemeral?: boolean;
 }
 
 const ENVIRONMENT_SIGNATURE = 'helper_unknown_error|setup refresh had errors|Failed to create unified exec process|windows sandbox failed';
+
+/**
+ * Reports a stall when Codex is still retrying `seconds` after its first
+ * "waiting for network" line and has not started working. Decided only when
+ * another retry line arrives, never by a timer: after the network recovers, a
+ * model can think silently for minutes and must not be killed.
+ */
+export class NetworkStallDetector {
+  private buffers = new Map<string, string>();
+  private waitingSince?: number;
+  private seenNetwork = false;
+  private finished = false;
+  constructor(
+    private readonly seconds: number,
+    private readonly onStall: () => void,
+    private readonly now: () => number = Date.now
+  ) {}
+  write(stream: string, chunk: string): void {
+    if (this.finished || this.seconds <= 0) return;
+    const lines = ((this.buffers.get(stream) || '') + chunk).split(/\r?\n/);
+    this.buffers.set(stream, lines.pop() || '');
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+      const network = /failed to connect to Responses WebSocket|^ERROR: Reconnecting\.\.\.|Falling back from WebSockets to HTTPS transport/.test(line);
+      if (line === 'codex' || line === 'exec' || (this.seenNetwork && !network)) {
+        this.finished = true;
+        return;
+      }
+      if (network) this.seenNetwork = true;
+      if (!/^ERROR: Reconnecting\.\.\. waiting for network/.test(line)) continue;
+      this.waitingSince ??= this.now();
+      if (this.now() - this.waitingSince >= this.seconds * 1000) {
+        this.finished = true;
+        this.onStall();
+        return;
+      }
+    }
+  }
+}
 
 /**
  * True only when Codex itself reports that its execution environment failed:
@@ -65,13 +106,20 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
     path.join(os.tmpdir(), `mcp-codex-out-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.txt`);
 
   const useAutomaticApproval = options.approveForMe !== false && sandbox === 'workspace-write';
+  const controller = new AbortController();
+  const abortFromUser = () => controller.abort();
+  options.signal?.addEventListener('abort', abortFromUser, { once: true });
+  if (options.signal?.aborted) controller.abort();
+  const configuredStall = Number(process.env.AGENT_DELEGATION_NETWORK_STALL_SEC ?? 90);
+  const stallSeconds = Number.isFinite(configuredStall) && configuredStall >= 0 ? configuredStall : 90;
+  let stalled = false;
+  const detector = new NetworkStallDetector(stallSeconds, () => { stalled = true; controller.abort(); });
   const args: string[] = [
     'exec',
     '--cd',
     dirResolution.effectivePath,
     '--color',
     'never',
-    '--ephemeral',
     '--skip-git-repo-check',
     '--output-last-message',
     tempOutFile,
@@ -80,6 +128,7 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
     '-c',
     `model_reasoning_effort="${effectiveEffort}"`,
   ];
+  if (options.ephemeral !== false) args.push('--ephemeral');
 
   // Current Codex CLI makes --approve-for-me imply workspace-write and rejects
   // combining it with an explicit --sandbox value. Read-only and explicitly
@@ -112,9 +161,9 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
       args,
       cwd: dirResolution.effectivePath,
       timeoutMs,
-      signal: options.signal,
-      onStdout: () => options.onProgress?.('codex'),
-      onStderr: () => options.onProgress?.('codex'),
+      signal: controller.signal,
+      onStdout: text => { detector.write('stdout', text); options.onProgress?.('codex', text); },
+      onStderr: text => { detector.write('stderr', text); options.onProgress?.('codex', text); },
     });
 
     let output = '';
@@ -128,6 +177,11 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
 
     if (!output.trim()) {
       output = result.stdout;
+    }
+
+    if (stalled && result.cancelled && !options.signal?.aborted && !result.timedOut) {
+      const { cancelled: _cancelled, timedOut: _timedOut, ...rest } = result;
+      return { ...rest, exitCode: EXIT_CODES.ENVIRONMENT_FAILURE, output: output.trim(), stderr: `Codex could not reach its API endpoint for at least ${stallSeconds}s (Exit 79). Check the network and openai_base_url in ~/.codex/config.toml.\n${result.stderr}` };
     }
 
     // Codex can exit zero after its execution environment failed to start.
@@ -162,6 +216,7 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
       output: output.trim(),
     };
   } finally {
+    options.signal?.removeEventListener('abort', abortFromUser);
     if (!options.outFile && fs.existsSync(tempOutFile)) {
       try {
         fs.unlinkSync(tempOutFile);

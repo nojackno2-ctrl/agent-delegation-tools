@@ -45,9 +45,9 @@ describe('MCP Server Hardening Specification', () => {
     assert.equal(EXIT_CODES.CANCELLED, 130);
   });
 
-  it('Item 12: Package version is 1.1.0', () => {
+  it('Item 12: Package version is 1.2.0', () => {
     const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-    assert.equal(pkg.version, '1.1.0');
+    assert.equal(pkg.version, '1.2.0');
   });
 
   it('Item 6: work_dir validation rejects missing, relative, non-existent, and non-directory paths', async () => {

@@ -65,7 +65,7 @@ export async function handleInvokeAgy(rawInput: InvokeAgyInput, context: ToolCon
     if (result.exitCode !== 0) {
       const parts: string[] = [];
       if (result.stdout && result.stdout.trim()) parts.push(`Stdout:\n${capOutputTail(result.stdout, 10000, logPath)}`);
-      if (result.stderr && result.stderr.trim()) parts.push(`Stderr:\n${capOutputTail(result.stderr, 10000, logPath)}`);
+      if (result.stderr && result.stderr.trim()) parts.push(`Stderr:\n${capOutputTail(result.stderr, 4000, logPath)}`);
       const failureDetails = parts.length > 0 ? parts.join('\n\n') : (capOutputTail(textOutput, 10000, logPath) || 'No output recorded.');
       return {
         isError: true,
@@ -100,6 +100,7 @@ export const invokeCodexSchema = z.object({
     .optional()
     .default(DEFAULT_MODELS.codex.effort)
     .describe(`Reasoning effort (low|medium|high|xhigh|max|ultra|persistent). Defaults to ${DEFAULT_MODELS.codex.effort}.`),
+  ephemeral: z.boolean().optional().default(true).describe('Set false to keep a persistent Codex thread, required by goal tools (create_goal/update_goal). Default true.'),
   work_dir: z.string().min(1).describe('Absolute path to existing working directory.'),
   timeout_sec: z.number().int().min(0).max(86400).optional().default(0).describe('Optional timeout in seconds. Default 0 = no limit.'),
 });
@@ -120,6 +121,7 @@ export async function handleInvokeCodex(rawInput: InvokeCodexInput, context: Too
       sandbox: input.sandbox,
       model: input.model,
       effort: input.effort,
+      ephemeral: input.ephemeral,
       workDir: input.work_dir,
       signal: context.signal,
       onProgress: context.onProgress,
@@ -137,7 +139,7 @@ export async function handleInvokeCodex(rawInput: InvokeCodexInput, context: Too
     if (result.exitCode !== 0) {
       const parts: string[] = [];
       if (result.stdout && result.stdout.trim()) parts.push(`Stdout:\n${capOutputTail(result.stdout, 10000, logPath)}`);
-      if (result.stderr && result.stderr.trim()) parts.push(`Stderr:\n${capOutputTail(result.stderr, 10000, logPath)}`);
+      if (result.stderr && result.stderr.trim()) parts.push(`Stderr:\n${capOutputTail(result.stderr, 4000, logPath)}`);
       const failureDetails = parts.length > 0 ? parts.join('\n\n') : (capOutputTail(textOutput, 10000, logPath) || 'No output recorded.');
       return {
         isError: true,
@@ -219,7 +221,7 @@ export async function handleInvokeClaude(rawInput: InvokeClaudeInput, context: T
     if (result.exitCode !== 0) {
       const parts: string[] = [];
       if (result.stdout && result.stdout.trim()) parts.push(`Stdout:\n${capOutputTail(result.stdout, 10000, logPath)}`);
-      if (result.stderr && result.stderr.trim()) parts.push(`Stderr:\n${capOutputTail(result.stderr, 10000, logPath)}`);
+      if (result.stderr && result.stderr.trim()) parts.push(`Stderr:\n${capOutputTail(result.stderr, 4000, logPath)}`);
       const failureDetails = parts.length > 0 ? parts.join('\n\n') : (capOutputTail(textOutput, 10000, logPath) || 'No output recorded.');
       return {
         isError: true,

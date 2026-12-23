@@ -2,24 +2,11 @@ import { dispatchJob, ToolContext, ToolResponse } from './execution.js';
 import { z } from 'zod';
 import { delegateTask } from '../services/dispatcher/delegate-service.js';
 import { delegateParallel } from '../services/dispatcher/parallel-service.js';
-import { TaskType, SandboxMode, TargetAgent, FallbackAgent, DelegationAttempt } from '../core/types.js';
+import { TaskType, SandboxMode, TargetAgent, FallbackAgent } from '../core/types.js';
 import { DEFAULT_MODELS, DEFAULT_SANDBOX } from '../core/defaults.js';
 import { capOutputTail } from '../core/logging.js';
 import { validateWorkDir } from '../utils/validation.js';
-
-function formatAttempts(attempts?: DelegationAttempt[]): string {
-  if (!attempts || attempts.length === 0) return '';
-  if (attempts.length === 1 && attempts[0].exitCode === 0) return '';
-  return (
-    '\n\nFailover Attempts:\n' +
-    attempts
-      .map(
-        (a, i) =>
-          `  [Attempt ${i + 1}: ${a.agent}] Exit ${a.exitCode} (${Math.round(a.durationMs / 1000)}s):\n${a.outputTail ? `    ${a.outputTail.trim().replace(/\n/g, '\n    ')}` : '    (no output)'}`
-      )
-      .join('\n')
-  );
-}
+import { formatAttempts, presentSyncParallel } from './job-presenter.js';
 
 export const delegateTaskSchema = z.object({
   async: z.boolean().optional().default(true).describe('Return a job_id immediately and poll get_job_result; false waits synchronously.'),
@@ -83,6 +70,11 @@ export const delegateTaskSchema = z.object({
     .string()
     .optional()
     .describe(`Reasoning effort for the Codex CLI subagent. Default ${DEFAULT_MODELS.codex.effort}.`),
+  codex_ephemeral: z
+    .boolean()
+    .optional()
+    .default(true)
+    .describe('Set false to keep a persistent Codex thread, required by goal tools (create_goal/update_goal). Default true.'),
   timeout_sec: z
     .number()
     .int()
@@ -123,6 +115,7 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
       claudeEffort: input.claude_effort,
       codexModel: input.codex_model,
       codexEffort: input.codex_effort,
+      codexEphemeral: input.codex_ephemeral,
       timeoutSec: input.timeout_sec,
     });
 
@@ -137,7 +130,7 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
         parts.push(`Stdout:\n${capOutputTail(result.stdout, 10000, result.logPath)}`);
       }
       if (result.stderr && result.stderr.trim()) {
-        parts.push(`Stderr:\n${capOutputTail(result.stderr, 10000, result.logPath)}`);
+        parts.push(`Stderr:\n${capOutputTail(result.stderr, 4000, result.logPath)}`);
       }
       const failureDetails = parts.length > 0 ? parts.join('\n\n') : (capOutputTail(textOutput, 10000, result.logPath) || 'No output recorded.');
 
@@ -242,6 +235,11 @@ export const delegateParallelSchema = z.object({
     .string()
     .optional()
     .describe(`Reasoning effort for the Codex CLI subagent. Default ${DEFAULT_MODELS.codex.effort}.`),
+  codex_ephemeral: z
+    .boolean()
+    .optional()
+    .default(true)
+    .describe('Set false to keep a persistent Codex thread, required by goal tools (create_goal/update_goal). Default true.'),
   timeout_sec: z
     .number()
     .int()
@@ -266,6 +264,7 @@ export async function handleDelegateParallel(rawInput: DelegateParallelInput, co
   const input = delegateParallelSchema.parse(rawInput);
   if (input.async) return dispatchJob('delegate_parallel', jobContext => handleDelegateParallel({ ...input, async: false }, jobContext));
   try {
+    context.parallel?.setTotal(input.tasks.length);
     const results = await delegateParallel({
       tasks: input.tasks,
       taskType: input.task_type as TaskType,
@@ -282,8 +281,12 @@ export async function handleDelegateParallel(rawInput: DelegateParallelInput, co
       claudeEffort: input.claude_effort,
       codexModel: input.codex_model,
       codexEffort: input.codex_effort,
+      codexEphemeral: input.codex_ephemeral,
       signal: context.signal,
       onProgress: context.onProgress,
+      onTaskStart: context.parallel?.onTaskStart,
+      onTaskProgress: context.parallel?.onTaskProgress,
+      onTaskFinish: context.parallel?.onTaskFinish,
     });
 
     context.onResult?.(results);
@@ -292,7 +295,7 @@ export async function handleDelegateParallel(rawInput: DelegateParallelInput, co
       content: [
         {
           type: 'text',
-          text: JSON.stringify(results, null, 2),
+          text: presentSyncParallel(results),
         },
       ],
     };

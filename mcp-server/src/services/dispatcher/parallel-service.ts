@@ -19,8 +19,12 @@ export interface ParallelTaskOptions {
   claudeEffort?: string;
   codexModel?: string;
   codexEffort?: string;
+  codexEphemeral?: boolean;
   signal?: AbortSignal;
-  onProgress?: (agent: string) => void;
+  onProgress?: (agent: string, text?: string) => void;
+  onTaskStart?: (index: number, agent: string) => void;
+  onTaskProgress?: (index: number, agent: string, text?: string) => void;
+  onTaskFinish?: (result: ParallelTaskResult) => void;
 }
 
 export interface ParallelTaskResult {
@@ -53,6 +57,9 @@ export async function delegateParallel(options: ParallelTaskOptions): Promise<Pa
       const prompt = options.tasks[idx];
       const cappedPrompt = prompt.slice(0, 120);
 
+      const assignedAgent = autoSpread ? externalAgents[idx % externalAgents.length] : (options.agent || 'agy');
+      options.onTaskStart?.(idx, assignedAgent);
+
       const res = await delegateTask({
         prompt,
         taskType: options.taskType,
@@ -69,20 +76,26 @@ export async function delegateParallel(options: ParallelTaskOptions): Promise<Pa
         claudeEffort: options.claudeEffort,
         codexModel: options.codexModel,
         codexEffort: options.codexEffort,
+        codexEphemeral: options.codexEphemeral,
         signal: options.signal,
-        onProgress: options.onProgress,
+        onProgress: (agent, text) => {
+          options.onTaskProgress?.(idx, agent, text);
+          options.onProgress?.(agent, text);
+        },
       });
 
-      results[idx] = {
+      const taskResult: ParallelTaskResult = {
         index: idx,
         prompt: cappedPrompt,
         usedAgent: res.usedAgent,
         exitCode: res.exitCode,
-        output: capOutputTail(res.output || res.stdout || res.stderr, 20000, res.logPath),
+        output: capOutputTail(res.output || res.stdout || res.stderr, 200000, res.logPath),
         durationMs: res.durationMs,
         attempts: res.attempts,
         logPath: res.logPath,
       };
+      results[idx] = taskResult;
+      options.onTaskFinish?.(taskResult);
     }
   }
 

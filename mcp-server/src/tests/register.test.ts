@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { zodToJsonSchema } from 'zod-to-json-schema';
+import { relaxAdvertisedSchema } from '../utils/normalize-arguments.js';
 import {
   resolveNodePath,
   updateCodexToml,
@@ -16,7 +18,22 @@ import {
   mergeAntigravityPermissionGrants,
   registerAntigravityPermissions,
   ANTIGRAVITY_DELEGATION_PERMISSION_GRANTS,
+  tools,
 } from '../register.js';
+
+it('Antigravity 公布格式保留提示說明並放寬等待上限', () => {
+  for (const name of ['delegate_task', 'invoke_agy', 'invoke_codex', 'invoke_claude', 'get_job_result']) {
+    const tool = tools.find(item => item.name === name)!;
+    const schema = relaxAdvertisedSchema(name, zodToJsonSchema(tool.schema, { target: 'openApi3' }) as any);
+    if (name === 'get_job_result') {
+      assert.equal(schema.properties.wait_sec.maximum, undefined);
+      assert.match(tool.description, /one poll per job/);
+    } else {
+      assert.ok(!schema.required.includes('prompt'));
+      assert.match(schema.properties.prompt.description, /^Required\./);
+    }
+  }
+});
 
 describe('Codex MCP Registration & TOML Normalization', () => {
   const sampleNodePath = 'C:\\Program Files\\nodejs\\node.exe';

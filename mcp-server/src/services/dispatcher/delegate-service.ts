@@ -20,10 +20,13 @@ export interface DelegateOptions {
   claudeEffort?: string;
   codexModel?: string;
   codexEffort?: string;
+  codexEphemeral?: boolean;
   timeoutSec?: number;
   runId?: string;
   signal?: AbortSignal;
-  onProgress?: (agent: string) => void;
+  onProgress?: (agent: string, text?: string) => void;
+  /** Internal threshold (ms) before injecting failover hand-off note; defaults to 20000. */
+  handoffThresholdMs?: number;
 }
 
 function rankHealthyAgents(
@@ -117,11 +120,12 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
 
   const candidateAgents: AgentName[] = [primaryAgent, ...fallbackChain];
 
+  let nextPrompt = options.prompt;
   async function executeOnAgent(agentName: AgentName): Promise<ExecutionResult> {
     switch (agentName) {
       case 'agy':
         return await invokeAgy({
-          prompt: options.prompt,
+          prompt: nextPrompt,
           mode: isWriteSandbox(sandbox) ? 'accept-edits' : 'plan',
           model: options.agyModel,
           effort: options.agyEffort,
@@ -132,10 +136,11 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
         });
       case 'codex':
         return await invokeCodex({
-          prompt: options.prompt,
+          prompt: nextPrompt,
           sandbox,
           model: options.codexModel,
           effort: options.codexEffort,
+          ephemeral: options.codexEphemeral,
           workDir: options.workDir,
           timeoutSec: options.timeoutSec,
           signal: options.signal,
@@ -143,7 +148,7 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
         });
       case 'claude':
         return await invokeClaude({
-          prompt: options.prompt,
+          prompt: nextPrompt,
           mode: sandbox,
           model: options.claudeModel,
           effort: options.claudeEffort,
@@ -211,6 +216,11 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
     }
 
     lastResult = { ...res, logPath };
+    const handoffThresholdMs = options.handoffThresholdMs ?? 20000;
+    if (isWriteSandbox(sandbox) && res.durationMs > handoffThresholdMs && [EXIT_CODES.QUOTA_EXCEEDED, EXIT_CODES.CONFIG_AUTH_ERROR, EXIT_CODES.ENVIRONMENT_FAILURE].includes(res.exitCode as 10 | 78 | 79)) {
+      const reason = res.exitCode === EXIT_CODES.QUOTA_EXCEEDED ? 'usage limit' : res.exitCode === EXIT_CODES.CONFIG_AUTH_ERROR ? 'auth' : 'environment';
+      nextPrompt = `The previous agent (${currentAgent}) stopped before finishing (${reason}); the working tree may contain its partial changes. Inspect git status and git diff first, keep what is correct, fix the rest and complete the task.\n\n${options.prompt}`;
+    }
 
     // Only quota exhaustion marks depletion; configuration/environment failures
     // skip to the next backend without changing subscription health.

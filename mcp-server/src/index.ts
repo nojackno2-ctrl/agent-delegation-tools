@@ -13,6 +13,7 @@ import {
   McpError,
 } from '@modelcontextprotocol/sdk/types.js';
 import { zodToJsonSchema } from 'zod-to-json-schema';
+import { normalizeToolArguments, relaxAdvertisedSchema } from './utils/normalize-arguments.js';
 import { DEFAULT_MODELS, ADVISOR_MODELS, getHostAgent, getExternalAgents } from './core/defaults.js';
 import { AgentName } from './core/types.js';
 import {
@@ -56,7 +57,7 @@ export function buildDelegationPolicy(hostAgent: AgentName = getHostAgent()): st
   const orchestratorRule =
     hostAgent === 'agy'
       ? `
-11. AGY Orchestrator Mode (Plan + Execute):
+9. AGY Orchestrator Mode (Plan + Execute):
     - Plan phase (read-only): Use consult_advisor (readOnlyHint=true; defaults to Codex ${ADVISOR_MODELS.codex.model} ${ADVISOR_MODELS.codex.effort} or Claude ${ADVISOR_MODELS.claude.model} ${ADVISOR_MODELS.claude.effort}) or delegate_task(sandbox="read-only", agent="codex"|"claude") for cross-provider architecture advice, second opinions, or codebase analysis without modifying files. Write execution plans that explicitly assign implementation, review, or parallel steps to Codex (delegate_task / invoke_codex) and Claude (delegate_task / invoke_claude) when appropriate.
     - Execute phase (write-capable): Carry out delegated steps via delegate_task, delegate_parallel, invoke_codex, invoke_claude, and consult_advisor (polling get_job_result for async jobs), then verify diffs and tests before handing back [plan review].`
       : '';
@@ -92,12 +93,15 @@ Rules:
 6. Batch independent units through delegate_parallel; it spreads them round-robin
    across the external CLIs (${ext1}, ${ext2}) with per-task quota failover.
 7. Async flow: delegate_task and delegate_parallel default to async=true, returning
-   a job_id immediately. Poll get_job_result(job_id, wait_sec=25) until finished.
+   a job_id immediately. Issue one get_job_result poll per job at a time, using
+   wait_sec=50 for long jobs. Running responses show idleSec and lastLine; no
+   need to read logs or sleep. Results are capped; use task_index for one task
+   and refetch=true to retrieve a recently returned result again.
    invoke_* defaults to async=false for synchronous work; pass async=true for
    longer tasks. get_job_status lists jobs, and cancel_job aborts running tasks.
-   Finished jobs are kept for one hour, up to 50; running jobs last until completion.
+   Finished results survive server restarts on disk for 7 days; running jobs do not.
    同步呼叫可用 async=false；長任務先派工，再輪詢 get_job_result，避免主機逾時。
-9. Advisor Mode (cross-provider top-tier consultation): when working with a cheaper
+8. Advisor Mode (cross-provider top-tier consultation): when working with a cheaper
     executor model and hitting a hard bug, architectural decision, or design impasse,
     consult a top-tier Advisor model in read-only mode via consult_advisor without
     handing off file edits. Works across Claude, AGY, and Codex hosts (including
@@ -110,14 +114,14 @@ Rules:
 }
 
 // Helper to convert Zod schema to clean JSON Schema for MCP tools
-function toToolSchema(zodSchema: any) {
+function toToolSchema(name: string, zodSchema: any) {
   // Simple JSON schema conversion for tool input
   const jsonSchema = zodToJsonSchema(zodSchema, { target: 'openApi3' }) as any;
-  return {
+  return relaxAdvertisedSchema(name, {
     type: 'object',
     properties: jsonSchema.properties || {},
     required: jsonSchema.required || [],
-  };
+  });
 }
 
 async function main() {
@@ -143,75 +147,75 @@ async function main() {
         {
           name: 'get_job_status',
           description: 'Get brief job status; omit job_id to list retained jobs.',
-          inputSchema: toToolSchema(getJobStatusSchema),
+          inputSchema: toToolSchema('get_job_status', getJobStatusSchema),
           annotations: { readOnlyHint: true, destructiveHint: false },
         },
         {
           name: 'get_job_result',
-          description: 'Poll a job for status and result; wait_sec defaults to 25, maximum 50 seconds. Repeat while running.',
-          inputSchema: toToolSchema(getJobResultSchema),
+          description: 'Wait up to wait_sec (default 25, max 50) for a job; returns progress while running and the result when finished. Issue one poll per job at a time. Use task_index for one parallel task and refetch=true to retrieve a recent result again.',
+          inputSchema: toToolSchema('get_job_result', getJobResultSchema),
           annotations: { readOnlyHint: true, destructiveHint: false },
         },
         {
           name: 'cancel_job',
           description: 'Abort a running job and terminate its child process tree.',
-          inputSchema: toToolSchema(cancelJobSchema),
+          inputSchema: toToolSchema('cancel_job', cancelJobSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'get_agent_quotas',
           description:
             'Read live 7-day subscription quotas, shorter rate-limit windows, and login state for all three CLIs (Antigravity, Codex, Claude) without starting a model turn. AGY uses the official /usage slash command. 10-second cache.',
-          inputSchema: toToolSchema(getAgentQuotasSchema),
+          inputSchema: toToolSchema('get_agent_quotas', getAgentQuotasSchema),
           annotations: { readOnlyHint: true, destructiveHint: false },
         },
         {
           name: 'delegate_task',
           description:
             `Defaults to async=true: returns job_id; poll get_job_result for completion. PREFERRED way to get work done: hand a task to an external subagent CLI instead of doing it in the parent agent. Auto-routes by task type and live quota (agy = ${DEFAULT_MODELS.agy.model} ${DEFAULT_MODELS.agy.effort}, codex = ${DEFAULT_MODELS.codex.model} ${DEFAULT_MODELS.codex.effort}), fails over when a provider is depleted, and runs write-capable by default so the subagent edits files under work_dir without any approval prompt.`,
-          inputSchema: toToolSchema(delegateTaskSchema),
+          inputSchema: toToolSchema('delegate_task', delegateTaskSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'delegate_parallel',
           description:
             'Defaults to async=true: returns job_id; poll get_job_result for completion. Run a batch of independent tasks concurrently, spread round-robin across the external CLIs with quota-aware failover. Use for multi-component builds, per-file refactors, and fan-out research.',
-          inputSchema: toToolSchema(delegateParallelSchema),
+          inputSchema: toToolSchema('delegate_parallel', delegateParallelSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'invoke_agy',
           description:
             `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the Google Antigravity (AGY) CLI subagent. Defaults: ${DEFAULT_MODELS.agy.model}, effort ${DEFAULT_MODELS.agy.effort}, accept-edits mode with permission prompts skipped.${hostAgent === 'agy' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer ${ext1} / ${ext2}.` : ''}`,
-          inputSchema: toToolSchema(invokeAgySchema),
+          inputSchema: toToolSchema('invoke_agy', invokeAgySchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'invoke_codex',
           description:
             `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the OpenAI Codex CLI subagent. Defaults: ${DEFAULT_MODELS.codex.model}, effort ${DEFAULT_MODELS.codex.effort}, workspace-write sandbox with approvals auto-handled. Handles non-ASCII Windows paths via junction aliases.${hostAgent === 'codex' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer ${ext1} / ${ext2}.` : ''}`,
-          inputSchema: toToolSchema(invokeCodexSchema),
+          inputSchema: toToolSchema('invoke_codex', invokeCodexSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'invoke_claude',
           description:
             `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the Anthropic Claude CLI subagent (${DEFAULT_MODELS.claude.model}, effort ${DEFAULT_MODELS.claude.effort}) with token-isolated context (--safe-mode) and session resume.${hostAgent === 'claude' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer invoke_agy / invoke_codex.` : ''}`,
-          inputSchema: toToolSchema(invokeClaudeSchema),
+          inputSchema: toToolSchema('invoke_claude', invokeClaudeSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'consult_advisor',
           description:
             `Advisor Mode (read-only cross-provider consultation). Defaults to async=true: returns job_id; poll get_job_result. Consult the strongest callable model of AGY (${ADVISOR_MODELS.agy.model} ${ADVISOR_MODELS.agy.effort}), Codex (${ADVISOR_MODELS.codex.model} ${ADVISOR_MODELS.codex.effort}), or Claude (${ADVISOR_MODELS.claude.model} ${ADVISOR_MODELS.claude.effort}) when a cheaper executor hits a hard bug, architecture decision, or design tradeoff. Never modifies files.`,
-          inputSchema: toToolSchema(consultAdvisorSchema),
+          inputSchema: toToolSchema('consult_advisor', consultAdvisorSchema),
           annotations: { readOnlyHint: true, destructiveHint: false },
         },
         {
           name: 'configure_advisor',
           description:
             `View or set the active session Advisor provider/model/effort used by consult_advisor (auto|agy|codex|claude). Call with no arguments to inspect current settings and each provider's strongest default advisor model.`,
-          inputSchema: toToolSchema(configureAdvisorSchema),
+          inputSchema: toToolSchema('configure_advisor', configureAdvisorSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
       ],
@@ -220,7 +224,8 @@ async function main() {
 
   // Register tool execution handler
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const { name, arguments: args = {} } = request.params;
+    const { name, arguments: rawArgs = {} } = request.params;
+    const args = normalizeToolArguments(name, rawArgs);
 
     const reporter = createProgressReporter(request.params._meta?.progressToken, notification => extra.sendNotification(notification), name);
     const context = { signal: extra.signal, onProgress: reporter.onProgress };

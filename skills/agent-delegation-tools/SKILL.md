@@ -73,12 +73,15 @@ The `agent-delegation` MCP server applies these same defaults automatically, so 
 
 ## Async MCP jobs and polling
 
-- `delegate_task` and `delegate_parallel` default to `async=true` and return a `job_id` immediately. All delegation and `invoke_*` calls require `work_dir`: an absolute path to an existing directory.
-- Poll `get_job_result` with that `job_id` and `wait_sec=25` (default). Each call can wait at most 50 seconds; use `0` for an immediate check. Repeat while status is `running`, until `succeeded`, `failed`, `timed_out`, or `cancelled`. A returned job ID is dispatch acknowledgement, not proof of success.
-- `get_job_status` without `job_id` lists retained jobs; supply an ID for one job's summary. `cancel_job(job_id)` terminates the child process tree and reports cancellation (exit `130`).
-- `invoke_agy`, `invoke_codex`, and `invoke_claude` default to synchronous execution (`async=false`). Set `async=true` for long work and use the same polling flow. `delegate_*` accepts `async=false` for synchronous waiting.
+- `delegate_task` and `delegate_parallel` default to `async=true` and return a `job_id` immediately. All delegation and `invoke_*` calls require `work_dir`: an absolute path to an existing directory. Parameter aliases `task`→`prompt` and `provider`→`agent` are accepted (explicit canonical names win).
+- Issue **one `get_job_result` poll per job at a time**, using `wait_sec=50` for long jobs (`wait_sec` defaults to `25` and values above `50` are clamped to `0–50`; use `0` for an immediate check). Repeat while status is `running`, until `succeeded`, `failed`, `timed_out`, `cancelled`, or `interrupted`. A returned job ID is dispatch acknowledgement, not proof of success.
+- Running responses include `elapsedSec` and (once output has been seen) `idleSec` and `lastLine`; `delegate_parallel` also reports `progress` (e.g., `"3/5 done"`), per-task status, and `queued` count—no need to read log files or sleep.
+- `get_job_status` without `job_id` lists this process's jobs; supply an ID for a compact brief without outputs. `cancel_job(job_id)` terminates the child process tree and reports a brief (exit `130`).
+- `invoke_agy`, `invoke_codex`, and `invoke_claude` default to synchronous execution (`async=false`). Set `async=true` for long work and use the same polling flow. `delegate_*` accepts `async=false` for synchronous waiting. For Codex goal tools that require a persistent thread, set `codex_ephemeral=false` (`delegate_*`) or `ephemeral=false` (`invoke_codex`).
 - Desktop MCP hosts enforce their own request timeout and ignore `MCP_TOOL_TIMEOUT`. Unlimited child execution (`timeout_sec=0`) cannot override the host timeout; dispatch and poll long work.
-- Finished jobs are kept in memory for one hour, at most 50; running jobs do not expire. Server restart loses the in-memory registry. Results include `attempts` failover history. Long outputs are tail-truncated with a full log file path; inspect the history and log when diagnosing a failed or recovered attempt.
+- Finished jobs are persisted atomically to `<logsDir>/jobs/<job_id>.json` (set `AGENT_DELEGATION_LOG_DIR` to an absolute path to override) and kept on disk for **7 days**, surviving server restarts. **Running jobs do not survive restarts**: if the owning process is dead, status becomes `interrupted` so you can check the working tree and re-dispatch.
+- Responses are compact JSON capped at `32000` chars total. `delegate_parallel` returns a structured `tasks` array (not stringified JSON) and splits the budget fairly with tail truncation; pass `task_index` (0-based) to retrieve one task with the full budget. Repeating the same finished `(job_id, task_index)` poll within 30s returns a brief unless `refetch=true`.
+- Codex fails fast with exit `79` if it stays on `ERROR: Reconnecting... waiting for network` for 90s with no progress (`AGENT_DELEGATION_NETWORK_STALL_SEC`, `0` disables). In write sandboxes, `delegate_task` prepends a `git status`/`git diff` hand-off note when failing over after an attempt ran longer than 20s.
 
 ## Prepare
 
@@ -261,7 +264,7 @@ The single source of truth is `mcp-server/src/core/types.ts` (`EXIT_CODES`). Kee
 | `10` | Single provider quota exceeded | Dispatcher can fail over to a healthy provider. |
 | `75` | All providers depleted / recursive delegation refused | Wait for quota reset or remove recursion; never bypass the depth guard. |
 | `78` | Config/auth error | Correct configuration or sign in; not quota exhaustion. |
-| `79` | Environment failure (e.g. Codex Windows sandbox setup failed) | Dispatcher fails over; inspect attempts and repair the environment. |
+| `79` | Environment failure (e.g. Codex Windows sandbox setup failed, or Codex endpoint unreachable for 90s via `AGENT_DELEGATION_NETWORK_STALL_SEC`) | Dispatcher fails over; inspect attempts and repair the environment. |
 | `124` | Timeout | Child execution defaults to unlimited; explicit positive timeouts and quota-query deadlines remain enforced. |
 | `130` | Cancelled | Child process tree is terminated. |
 

@@ -6,7 +6,8 @@ import { randomBytes } from 'node:crypto';
 export const MAX_OUTPUT_CHARS = 20000;
 
 export function getLogsDir(): string {
-  const dir = path.join(os.tmpdir(), 'agent-delegation-logs');
+  const configured = process.env.AGENT_DELEGATION_LOG_DIR;
+  const dir = configured && path.isAbsolute(configured) ? configured : path.join(os.tmpdir(), 'agent-delegation-logs');
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
