@@ -3,7 +3,8 @@
 
 [CmdletBinding()]
 param(
-    [string[]]$Filter
+    [string[]]$Filter,
+    [ValidateRange(1, 16)][int]$ThrottleLimit = [Math]::Min(4, [Environment]::ProcessorCount)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,50 +41,54 @@ Remove-Item Env:AGENT_DELEGATION_DEPTH -ErrorAction SilentlyContinue
 $results = [System.Collections.Generic.List[PSObject]]::new()
 $overallSw = [System.Diagnostics.Stopwatch]::StartNew()
 
+$priority = @{ 'agy-wrapper.Tests.ps1' = 0; 'delegate-wrapper.Tests.ps1' = 1; 'codex-wrapper.Tests.ps1' = 2 }
+$pending = [System.Collections.Generic.Queue[object]]::new()
+foreach ($file in @($testFiles | Sort-Object @{ Expression = { if ($priority.ContainsKey($_.Name)) { $priority[$_.Name] } else { 3 } } }, Name)) { $pending.Enqueue($file) }
+$running = [System.Collections.Generic.List[object]]::new()
 try {
-    foreach ($file in $testFiles) {
-        $fileName = $file.Name
-        Write-Host "--> Running $fileName..." -NoNewline
-
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $prevEap = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            $output = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file.FullName 2>&1)
-            $exitCode = $LASTEXITCODE
+    while ($pending.Count -gt 0 -or $running.Count -gt 0) {
+        while ($pending.Count -gt 0 -and $running.Count -lt $ThrottleLimit) {
+            $file = $pending.Dequeue()
+            $info = New-Object Diagnostics.ProcessStartInfo
+            $info.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $info.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $file.FullName.Replace('"', '\"') + '"'
+            $info.UseShellExecute = $false
+            $info.CreateNoWindow = $true
+            $info.RedirectStandardOutput = $true
+            $info.RedirectStandardError = $true
+            if ($PSVersionTable.PSEdition -eq 'Core') { $info.EnvironmentVariables.Remove('PSModulePath') }
+            $process = [Diagnostics.Process]::Start($info)
+            $running.Add([pscustomobject]@{ File = $file.Name; Process = $process; Output = $process.StandardOutput.ReadToEndAsync(); ErrorOutput = $process.StandardError.ReadToEndAsync(); Stopwatch = [Diagnostics.Stopwatch]::StartNew() })
         }
-        finally {
-            $ErrorActionPreference = $prevEap
+        foreach ($child in @($running.ToArray())) {
+            if (-not $child.Process.HasExited) { continue }
+            $child.Stopwatch.Stop()
+            $exitCode = $child.Process.ExitCode
+            $results.Add([pscustomobject]@{ File = $child.File; Status = $(if ($exitCode -eq 0) { 'PASS' } else { 'FAIL' }); ExitCode = $exitCode; Duration = ('{0:N2}s' -f $child.Stopwatch.Elapsed.TotalSeconds); Output = $child.Output.GetAwaiter().GetResult(); ErrorOutput = $child.ErrorOutput.GetAwaiter().GetResult() })
+            $child.Process.Dispose()
+            $null = $running.Remove($child)
         }
-        $sw.Stop()
-        $duration = "{0:N2}s" -f $sw.Elapsed.TotalSeconds
-
-        if ($exitCode -eq 0) {
-            Write-Host "`r[PASS] $fileName ($duration)    " -ForegroundColor Green
-            $results.Add([PSCustomObject]@{
-                File = $fileName
-                Status = 'PASS'
-                ExitCode = 0
-                Duration = $duration
-                Output = $output
-            })
-        }
+        if ($running.Count -gt 0) { Start-Sleep -Milliseconds 100 }
+    }
+    foreach ($result in @($results | Sort-Object File)) {
+        if ($result.Status -eq 'PASS') { Write-Host "[PASS] $($result.File) ($($result.Duration))" -ForegroundColor Green }
         else {
-            Write-Host "`r[FAIL] $fileName (exit $exitCode, $duration)    " -ForegroundColor Red
-            if ($output) {
-                Write-Host ($output -join [Environment]::NewLine) -ForegroundColor DarkRed
-            }
-            $results.Add([PSCustomObject]@{
-                File = $fileName
-                Status = 'FAIL'
-                ExitCode = $exitCode
-                Duration = $duration
-                Output = $output
-            })
+            Write-Host "[FAIL] $($result.File) (exit $($result.ExitCode), $($result.Duration))" -ForegroundColor Red
+            if ($result.Output) { Write-Host $result.Output -ForegroundColor DarkRed }
+            if ($result.ErrorOutput) { Write-Host $result.ErrorOutput -ForegroundColor DarkRed }
         }
     }
 }
 finally {
+    foreach ($child in $running) {
+        try {
+            if (-not $child.Process.HasExited) {
+                & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $child.Process.Id /T /F 2>$null | Out-Null
+                if (-not $child.Process.HasExited) { $child.Process.Kill() }
+            }
+        } catch { }
+        $child.Process.Dispose()
+    }
     if ($savedDelegationDepth) {
         $env:AGENT_DELEGATION_DEPTH = $savedDelegationDepth
     }

@@ -89,6 +89,15 @@ try {
     $env:FAKE_CODEX_EXIT_CODE = '0'
     $env:FAKE_CODEX_LOGGED_IN = 'true'
 
+    $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+    if ($pwsh) {
+        Clear-BackendEvidence $evidenceFiles
+        $pwshOutput = @(& $pwsh.Source -NoProfile -ExecutionPolicy Bypass -File $wrapper -Agent agy -AgyPath $fakeAgy -WorkDir $workDir -Prompt 'pwsh regression' 2>&1)
+        Assert-Equal 0 $LASTEXITCODE ('PowerShell 7 dispatch failed: ' + ($pwshOutput -join [Environment]::NewLine))
+        Assert-True (Test-Path -LiteralPath $agyArgsFile -PathType Leaf) 'PowerShell 7 must launch the fake AGY script through its wrapper.'
+    }
+    else { Write-Host 'SKIP: pwsh.exe is not installed; PowerShell 7 child launch regression was not run.' }
+
     Clear-BackendEvidence $evidenceFiles
     $analysis = Invoke-EncodedChild '& $env:TEST_WRAPPER -TaskType analysis -Sandbox read-only -AgyPath $env:TEST_AGY -WorkDir $env:TEST_WORKDIR -AddDir $env:TEST_ADDDIR -OutFile $env:TEST_OUTFILE -Prompt $env:TEST_PROMPT'
     Assert-Equal 0 $analysis.ExitCode ('Default analysis dispatch failed: ' + ($analysis.Output -join [Environment]::NewLine))
@@ -277,7 +286,7 @@ try {
     Clear-BackendEvidence $evidenceFiles
     $env:FAKE_STATUS_RESPONSE = @'
 [
-  { "agent": "codex", "availability": "available", "windows": [{ "name": "codex", "remainingPercent": 0 }] },
+  { "agent": "codex", "availability": "available", "windows": [{ "name": "5h", "remainingPercent": 80 }, { "name": "weekly", "remainingPercent": 0 }] },
   { "agent": "agy", "availability": "available", "windows": [{ "name": "agy (Gemini)", "remainingPercent": 85 }] },
   { "agent": "claude", "availability": "unavailable", "windows": [] }
 ]
@@ -286,6 +295,15 @@ try {
     Assert-Equal 0 $rebalanced.ExitCode ('BalanceQuota rebalance failed: ' + ($rebalanced.Output -join [Environment]::NewLine))
     Assert-True (Test-Path -LiteralPath $agyArgsFile -PathType Leaf) 'BalanceQuota should rebalance depleted Codex to healthy AGY.'
     Assert-True (-not (Test-Path -LiteralPath $codexArgsFile)) 'BalanceQuota must not launch depleted Codex.'
+
+    Clear-BackendEvidence $evidenceFiles
+    Remove-Item Env:FAKE_STATUS_RESPONSE
+    $env:TEST_STATUS = Join-Path $PSScriptRoot 'fixtures\fake-status.ps1'
+    $liveStatus = Invoke-EncodedChild '& $env:TEST_WRAPPER -TaskType implementation -BalanceQuota -AgyPath $env:TEST_AGY -CodexPath $env:TEST_CODEX -WorkDir $env:TEST_WORKDIR -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $liveStatus.ExitCode ('Concurrent status dispatch failed: ' + ($liveStatus.Output -join [Environment]::NewLine))
+    Assert-True (Test-Path -LiteralPath $agyArgsFile -PathType Leaf) 'Single-object status results must use the lowest quota window and tolerate a failed provider.'
+    Assert-True (-not (Test-Path -LiteralPath $codexArgsFile)) 'An exhausted weekly window must prevent Codex dispatch.'
+    Remove-Item Env:TEST_STATUS
 
     Clear-BackendEvidence $evidenceFiles
     $env:FAKE_STATUS_RESPONSE = @'
@@ -314,7 +332,7 @@ finally {
     if ($savedDelegationDepth) {
         $env:AGENT_DELEGATION_DEPTH = $savedDelegationDepth
     }
-    foreach ($name in @('TEST_WRAPPER','TEST_AGY','TEST_CLAUDE','TEST_CODEX','TEST_WORKDIR','TEST_ADDDIR','TEST_OUTFILE','TEST_PROMPT','FAKE_AGY_ARGS_FILE','FAKE_AGY_EXIT_CODE','FAKE_AGY_OUTPUT','FAKE_AGY_SLEEP_MS','FAKE_CLAUDE_ARGS_FILE','FAKE_CLAUDE_PROMPT_FILE','FAKE_CLAUDE_CWD_FILE','FAKE_CLAUDE_DEPTH_FILE','FAKE_CLAUDE_EXIT_CODE','FAKE_CLAUDE_OUTPUT','FAKE_CLAUDE_ERROR','FAKE_CLAUDE_SLEEP_MS','FAKE_CLAUDE_LOGGED_IN','FAKE_CODEX_ARGS_FILE','FAKE_CODEX_EXIT_CODE','FAKE_CODEX_OUTPUT','FAKE_CODEX_ERROR','FAKE_CODEX_SLEEP_MS','FAKE_CODEX_LOGGED_IN','FAKE_STATUS_RESPONSE','AGENT_DELEGATION_DEPTH')) {
+    foreach ($name in @('TEST_WRAPPER','TEST_AGY','TEST_CLAUDE','TEST_CODEX','TEST_WORKDIR','TEST_ADDDIR','TEST_OUTFILE','TEST_PROMPT','TEST_STATUS','FAKE_AGY_ARGS_FILE','FAKE_AGY_EXIT_CODE','FAKE_AGY_OUTPUT','FAKE_AGY_SLEEP_MS','FAKE_CLAUDE_ARGS_FILE','FAKE_CLAUDE_PROMPT_FILE','FAKE_CLAUDE_CWD_FILE','FAKE_CLAUDE_DEPTH_FILE','FAKE_CLAUDE_EXIT_CODE','FAKE_CLAUDE_OUTPUT','FAKE_CLAUDE_ERROR','FAKE_CLAUDE_SLEEP_MS','FAKE_CLAUDE_LOGGED_IN','FAKE_CODEX_ARGS_FILE','FAKE_CODEX_EXIT_CODE','FAKE_CODEX_OUTPUT','FAKE_CODEX_ERROR','FAKE_CODEX_SLEEP_MS','FAKE_CODEX_LOGGED_IN','FAKE_STATUS_RESPONSE','AGENT_DELEGATION_DEPTH')) {
         Remove-Item -LiteralPath ("Env:$name") -ErrorAction SilentlyContinue
     }
     if ($testRoot.StartsWith($safeTempRoot, [StringComparison]::OrdinalIgnoreCase)) {

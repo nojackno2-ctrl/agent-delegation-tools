@@ -55,6 +55,7 @@ export async function getCodexQuota(options: {
     let timer: NodeJS.Timeout | null = null;
     const cleanup = () => {
       if (timer) {
+        clearTimeout(timer);
         timer = null;
       }
       if (rl) {
@@ -180,6 +181,14 @@ export async function getCodexQuota(options: {
     });
 
     child.on('close', () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (rl) {
+        rl.close();
+        rl = null;
+      }
       if (!isResolved) {
         isResolved = true;
         resolve({

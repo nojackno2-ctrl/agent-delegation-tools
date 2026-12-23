@@ -199,7 +199,7 @@ function Get-CodexStatus {
         $launchArgs = $args
         $extension = [IO.Path]::GetExtension($Executable).ToLowerInvariant()
         if ($extension -eq '.ps1') {
-            $fileName = Join-Path $PSHOME 'powershell.exe'
+            $fileName = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
             $launchArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Executable) + $args
         }
         $argumentString = ($launchArgs | ForEach-Object { Format-WindowsArgument ([string]$_) }) -join ' '
@@ -625,7 +625,7 @@ function Get-AgyStatus {
         $startInfo = New-Object Diagnostics.ProcessStartInfo
         $startInfo.FileName = $agyExecutable
         if ([IO.Path]::GetExtension($agyExecutable) -eq '.ps1') {
-            $startInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+            $startInfo.FileName = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
             $agyArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $agyExecutable) + $agyArgs
         }
         $startInfo.Arguments = ($agyArgs | ForEach-Object { Format-WindowsArgument ([string]$_) }) -join ' '

@@ -251,7 +251,7 @@ $fileName = $resolvedAgy
 $launchArgs = $agyArgs
 $extension = [IO.Path]::GetExtension($resolvedAgy).ToLowerInvariant()
 if ($extension -eq '.ps1') {
-    $fileName = Join-Path $PSHOME 'powershell.exe'
+    $fileName = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
     $launchArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $resolvedAgy) + $agyArgs
 }
 

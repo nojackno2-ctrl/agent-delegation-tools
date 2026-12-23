@@ -45,7 +45,7 @@ export const delegateTaskSchema = z.object({
     .boolean()
     .optional()
     .default(true)
-    .describe('Read live subscription quotas for all three CLIs before dispatch and route to the healthiest backend, failing over automatically when one is depleted.'),
+    .describe('Read the live subscription quota of the primary CLI before dispatch; when it is depleted or fails, read the others and route to the healthiest backend automatically.'),
   agent: z
     .enum(['auto', 'codex', 'claude', 'agy'])
     .optional()
@@ -196,7 +196,7 @@ export const delegateParallelSchema = z.object({
     .boolean()
     .optional()
     .default(true)
-    .describe('Read live subscription quotas for all three CLIs before dispatch and route to healthiest external CLIs, failing over automatically when one is depleted.'),
+    .describe('Read the quota of the CLI assigned to each task before dispatch; when it is depleted or fails, read the others and route to the healthiest external CLI automatically.'),
   agent: z
     .enum(['auto', 'codex', 'claude', 'agy'])
     .optional()

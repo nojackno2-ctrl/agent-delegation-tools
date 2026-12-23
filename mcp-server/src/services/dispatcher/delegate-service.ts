@@ -1,5 +1,5 @@
 import { AgentName, TargetAgent, FallbackAgent, TaskType, SandboxMode, ExecutionResult, EXIT_CODES, DelegationAttempt } from '../../core/types.js';
-import { getDynamicQuotaHealth, markProviderDepleted, markProviderUnavailable } from '../quota/quota-service.js';
+import { evaluateProviderHealth, getAgentQuota, getDynamicQuotaHealth, markProviderDepleted, markProviderUnavailable, ProviderHealth } from '../quota/quota-service.js';
 import { invokeAgy } from '../invokers/agy-invoker.js';
 import { invokeCodex } from '../invokers/codex-invoker.js';
 import { invokeClaude } from '../invokers/claude-invoker.js';
@@ -24,6 +24,26 @@ export interface DelegateOptions {
   runId?: string;
   signal?: AbortSignal;
   onProgress?: (agent: string) => void;
+}
+
+function rankHealthyAgents(
+  healthMap: Record<AgentName, ProviderHealth>,
+  explicitAgent: AgentName | null
+): AgentName[] {
+  const rank = (a: AgentName, b: AgentName) => {
+    const externalDelta = Number(isExternalAgent(b)) - Number(isExternalAgent(a));
+    if (externalDelta !== 0) return externalDelta;
+    return healthMap[b].minRemainingPercent - healthMap[a].minRemainingPercent;
+  };
+
+  const available = (Object.keys(healthMap) as AgentName[]).filter((a) => healthMap[a].available);
+  const externalsUsable = available.some((a) => isExternalAgent(a));
+
+  // The Claude CLI joins the chain only when it was named explicitly or when
+  // neither external CLI is usable.
+  return available
+    .filter((a) => isExternalAgent(a) || a === explicitAgent || !externalsUsable)
+    .sort(rank);
 }
 
 export async function delegateTask(options: DelegateOptions): Promise<ExecutionResult & { usedAgent: AgentName; attempts: DelegationAttempt[]; logPath?: string }> {
@@ -52,41 +72,39 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
     }
   }
 
-  // Dynamic quota-aware load balancing: read the live subscription state of all
-  // three CLIs and rank the healthy ones. External providers always outrank the
-  // Claude CLI, which is only reachable as a last resort or when named directly.
+  // Dynamic quota-aware load balancing: check the primary's live quota first so
+  // healthy runs skip querying the other CLIs. If the primary is unhealthy, fall
+  // back to full dynamic ranking across all three CLIs. If the primary is healthy
+  // but its run fails with a failover exit code, resolve the rest lazily once.
   // fallback_agent "none" pins the run to the routed primary: no promotion, no failover.
+  //
+  // healthyPrimary is set while the primary was healthy and the others are unread.
+  let healthyPrimary: ProviderHealth | null = null;
+
   if (balanceQuota && options.fallbackAgent !== 'none' && !options.signal?.aborted) {
     try {
-      const healthMap = await getDynamicQuotaHealth({ workDir: options.workDir, timeoutSec: 15 });
+      const primaryPreRun = evaluateProviderHealth(
+        await getAgentQuota(primaryAgent, { workDir: options.workDir, timeoutSec: 15 })
+      );
 
-      const rank = (a: AgentName, b: AgentName) => {
-        const externalDelta = Number(isExternalAgent(b)) - Number(isExternalAgent(a));
-        if (externalDelta !== 0) return externalDelta;
-        return healthMap[b].minRemainingPercent - healthMap[a].minRemainingPercent;
-      };
-
-      const available = (Object.keys(healthMap) as AgentName[]).filter((a) => healthMap[a].available);
-      const externalsUsable = available.some((a) => isExternalAgent(a));
-
-      // The Claude CLI joins the chain only when it was named explicitly or when
-      // neither external CLI is usable.
-      const healthy = available
-        .filter((a) => isExternalAgent(a) || a === explicitAgent || !externalsUsable)
-        .sort(rank);
-
-      const primaryHealth = healthMap[primaryAgent];
-
-      if (primaryHealth && !primaryHealth.available && healthy.length > 0) {
-        // Primary is depleted or logged out: promote the best remaining backend.
-        primaryAgent = healthy[0];
-        fallbackChain.length = 0;
-        fallbackChain.push(...healthy.slice(1));
+      if (primaryPreRun.available) {
+        healthyPrimary = primaryPreRun;
       } else {
-        // Primary is healthy; queue the rest as ordered failover candidates.
-        for (const cand of healthy) {
-          if (cand !== primaryAgent && !fallbackChain.includes(cand)) {
-            fallbackChain.push(cand);
+        const healthMap = await getDynamicQuotaHealth({ workDir: options.workDir, timeoutSec: 15 });
+        const healthy = rankHealthyAgents(healthMap, explicitAgent);
+        const primaryHealth = healthMap[primaryAgent];
+
+        if (primaryHealth && !primaryHealth.available && healthy.length > 0) {
+          // Primary is depleted or logged out: promote the best remaining backend.
+          primaryAgent = healthy[0];
+          fallbackChain.length = 0;
+          fallbackChain.push(...healthy.slice(1));
+        } else {
+          // Primary is healthy; queue the rest as ordered failover candidates.
+          for (const cand of healthy) {
+            if (cand !== primaryAgent && !fallbackChain.includes(cand)) {
+              fallbackChain.push(cand);
+            }
           }
         }
       }
@@ -135,6 +153,23 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
     }
   }
 
+  // Read the other CLIs only once every queued candidate has failed. The primary
+  // keeps its pre-run health: its cache entry now says "depleted", which would
+  // otherwise make the external CLIs look unusable and pull in the host's own.
+  async function queueRemainingCandidates(failedIndex: number): Promise<void> {
+    if (!healthyPrimary || failedIndex < candidateAgents.length - 1 || options.signal?.aborted) return;
+    const primaryHealth = healthyPrimary;
+    healthyPrimary = null;
+    try {
+      const healthMap = await getDynamicQuotaHealth({ workDir: options.workDir, timeoutSec: 15 });
+      for (const cand of rankHealthyAgents({ ...healthMap, [primaryAgent]: primaryHealth }, explicitAgent)) {
+        if (!candidateAgents.includes(cand)) candidateAgents.push(cand);
+      }
+    } catch {
+      // If the health query fails, there is nothing further to fail over to.
+    }
+  }
+
   const attempts: DelegationAttempt[] = [];
   let lastResult: ExecutionResult & { logPath?: string } = {
     exitCode: EXIT_CODES.ALL_DEPLETED,
@@ -179,15 +214,18 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
     // skip to the next backend without changing subscription health.
     if (res.exitCode === EXIT_CODES.QUOTA_EXCEEDED) {
       markProviderDepleted(currentAgent);
+      await queueRemainingCandidates(i);
       continue;
     }
 
     if (res.exitCode === EXIT_CODES.CONFIG_AUTH_ERROR) {
       markProviderUnavailable(currentAgent, 'unavailable', res.stderr || 'Configuration or authentication error.');
+      await queueRemainingCandidates(i);
       continue;
     }
 
     if (res.exitCode === EXIT_CODES.ENVIRONMENT_FAILURE) {
+      await queueRemainingCandidates(i);
       continue;
     }
 
@@ -198,6 +236,10 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
       attempts,
       logPath,
     };
+  }
+
+  if (options.signal?.aborted) {
+    return { ...lastResult, exitCode: EXIT_CODES.CANCELLED, stderr: 'Delegation cancelled.', cancelled: true, usedAgent: candidateAgents[candidateAgents.length - 1], attempts };
   }
 
   return {

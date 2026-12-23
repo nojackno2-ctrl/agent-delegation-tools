@@ -110,6 +110,14 @@ function Format-WindowsArgument {
     return '"' + $escaped + '"'
 }
 
+function ConvertTo-QuotaHealth {
+    param($Record)
+    $values = @($Record.windows | Where-Object { $null -ne $_.remainingPercent } | ForEach-Object { [int]$_.remainingPercent })
+    $available = ($Record.availability -eq 'available' -and $values.Count -gt 0)
+    $minimum = if ($available) { ($values | Measure-Object -Minimum).Minimum } else { 0 }
+    return [pscustomobject]@{ Available = $available; MinRemainingPercent = $minimum }
+}
+
 function Get-DynamicQuotaHealth {
     param([string]$ScriptDir, [string]$CodexExecutable, [string]$TargetWorkDir)
 
@@ -119,20 +127,7 @@ function Get-DynamicQuotaHealth {
             $health = @{}
             foreach ($r in $records) {
                 $agentName = [string]$r.agent
-                $avail = ($r.availability -eq 'available')
-                $maxRemaining = 0
-                if ($avail -and $r.windows) {
-                    foreach ($w in $r.windows) {
-                        if ($null -ne $w.remainingPercent) {
-                            $pct = [int]$w.remainingPercent
-                            if ($pct -gt $maxRemaining) { $maxRemaining = $pct }
-                        }
-                    }
-                }
-                $health[$agentName] = [pscustomobject]@{
-                    Available = $avail
-                    MaxRemainingPercent = $maxRemaining
-                }
+                $health[$agentName] = ConvertTo-QuotaHealth $r
             }
             return $health
         }
@@ -142,52 +137,59 @@ function Get-DynamicQuotaHealth {
     $statusScript = if ($env:TEST_STATUS) { $env:TEST_STATUS } else { Join-Path $ScriptDir 'status.ps1' }
     if (-not (Test-Path -LiteralPath $statusScript -PathType Leaf)) { return $null }
 
+    $health = @{}
+    $children = @()
+    $successCount = 0
+    $deadline = [Diagnostics.Stopwatch]::StartNew()
     try {
-        $statusArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $statusScript, '-Agent', 'all', '-Json', '-TimeoutSec', '5')
-        if ($CodexExecutable) { $statusArgs += @('-CodexPath', $CodexExecutable) }
-        if ($TargetWorkDir) { $statusArgs += @('-WorkDir', $TargetWorkDir) }
-
-        $pinfo = New-Object Diagnostics.ProcessStartInfo
-        $pinfo.FileName = Join-Path $PSHOME 'powershell.exe'
-        $pinfo.Arguments = ($statusArgs | ForEach-Object { Format-WindowsArgument $_ }) -join ' '
-        $pinfo.WorkingDirectory = if ($TargetWorkDir) { $TargetWorkDir } else { (Get-Location).ProviderPath }
-        $pinfo.UseShellExecute = $false
-        $pinfo.CreateNoWindow = $true
-        $pinfo.RedirectStandardOutput = $true
-        $pinfo.RedirectStandardError = $true
-        try { $pinfo.StandardOutputEncoding = [Text.Encoding]::UTF8 } catch { }
-
-        $proc = [Diagnostics.Process]::Start($pinfo)
-        if (-not $proc.WaitForExit(7000)) {
-            try { $proc.Kill() } catch { }
-            return $null
-        }
-        $out = $proc.StandardOutput.ReadToEnd()
-        if ($proc.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($out)) { return $null }
-
-        $records = $out | ConvertFrom-Json
-        $health = @{}
-        foreach ($r in $records) {
-            $agentName = [string]$r.agent
-            $avail = ($r.availability -eq 'available')
-            $maxRemaining = 0
-            if ($avail -and $r.windows) {
-                foreach ($w in $r.windows) {
-                    if ($null -ne $w.remainingPercent) {
-                        $pct = [int]$w.remainingPercent
-                        if ($pct -gt $maxRemaining) { $maxRemaining = $pct }
-                    }
-                }
+        foreach ($agentName in @('codex', 'agy', 'claude')) {
+            $health[$agentName] = [pscustomobject]@{ Available = $false; MinRemainingPercent = 0 }
+            try {
+                $statusArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $statusScript, '-Agent', $agentName, '-Json', '-TimeoutSec', '15')
+                if ($CodexExecutable) { $statusArgs += @('-CodexPath', $CodexExecutable) }
+                if ($TargetWorkDir) { $statusArgs += @('-WorkDir', $TargetWorkDir) }
+                $pinfo = New-Object Diagnostics.ProcessStartInfo
+                $pinfo.FileName = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
+                $pinfo.Arguments = ($statusArgs | ForEach-Object { Format-WindowsArgument $_ }) -join ' '
+                $pinfo.WorkingDirectory = if ($TargetWorkDir) { $TargetWorkDir } else { (Get-Location).ProviderPath }
+                $pinfo.UseShellExecute = $false
+                $pinfo.CreateNoWindow = $true
+                $pinfo.RedirectStandardOutput = $true
+                $pinfo.RedirectStandardError = $true
+                $pinfo.StandardOutputEncoding = [Text.Encoding]::UTF8
+                $proc = [Diagnostics.Process]::Start($pinfo)
+                $children += [pscustomobject]@{ Agent = $agentName; Process = $proc; Output = $proc.StandardOutput.ReadToEndAsync(); ErrorOutput = $proc.StandardError.ReadToEndAsync() }
             }
-            $health[$agentName] = [pscustomobject]@{
-                Available = $avail
-                MaxRemainingPercent = $maxRemaining
-            }
+            catch { if ($proc -and -not ($children.Process -contains $proc)) { $proc.Dispose() }; $proc = $null }
         }
+        foreach ($child in $children) {
+            $remaining = [Math]::Max(0, 25000 - [int]$deadline.ElapsedMilliseconds)
+            if (-not $child.Process.WaitForExit($remaining)) { continue }
+            try {
+                $out = $child.Output.GetAwaiter().GetResult()
+                $null = $child.ErrorOutput.GetAwaiter().GetResult()
+                if ($child.Process.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($out)) { continue }
+                $record = $out | ConvertFrom-Json
+                if ([string]$record.agent -ne $child.Agent) { continue }
+                $health[$child.Agent] = ConvertTo-QuotaHealth $record
+                $successCount++
+            }
+            catch { }
+        }
+        if ($successCount -eq 0) { return $null }
         return $health
     }
-    catch {
-        return $null
+    finally {
+        foreach ($child in $children) {
+            try {
+                if (-not $child.Process.HasExited) {
+                    $taskKill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+                    if (Test-Path -LiteralPath $taskKill -PathType Leaf) { & $taskKill /PID $child.Process.Id /T /F 2>$null | Out-Null }
+                    if (-not $child.Process.HasExited) { $child.Process.Kill() }
+                }
+            } catch { }
+            $child.Process.Dispose()
+        }
     }
 }
 
@@ -321,7 +323,7 @@ function Invoke-WrapperProcess {
     $encodedHarness = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($harness))
 
     $startInfo = New-Object Diagnostics.ProcessStartInfo
-    $startInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+    $startInfo.FileName = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
     $startInfo.Arguments = "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encodedHarness"
     $startInfo.WorkingDirectory = if ($WorkDir) { [IO.Path]::GetFullPath($WorkDir) } else { (Get-Location).ProviderPath }
     $startInfo.UseShellExecute = $false
@@ -440,25 +442,25 @@ if ($BalanceQuota) {
         $externalCandidates = @('agy', 'codex')
         $externalsUsable = @($externalCandidates | Where-Object {
             $ch = $quotaHealth[$_]
-            $ch -and $ch.Available -and $ch.MaxRemainingPercent -gt 10
+            $ch -and $ch.Available -and $ch.MinRemainingPercent -gt 10
         })
         $rebalanceCandidates = if ($externalsUsable.Count -gt 0) { $externalCandidates } else { @('agy', 'codex', 'claude') }
 
         $primaryHealth = $quotaHealth[$script:primaryAgent]
-        $isDepleted = (-not $primaryHealth -or -not $primaryHealth.Available -or $primaryHealth.MaxRemainingPercent -le 10)
+        $isDepleted = (-not $primaryHealth -or -not $primaryHealth.Available -or $primaryHealth.MinRemainingPercent -le 10)
         if ($isDepleted) {
             $bestCandidate = $null
             $bestPct = -1
             foreach ($candidate in $rebalanceCandidates) {
                 $ch = $quotaHealth[$candidate]
-                if ($ch -and $ch.Available -and $ch.MaxRemainingPercent -gt $bestPct) {
-                    $bestPct = $ch.MaxRemainingPercent
+                if ($ch -and $ch.Available -and $ch.MinRemainingPercent -gt $bestPct) {
+                    $bestPct = $ch.MinRemainingPercent
                     $bestCandidate = $candidate
                 }
             }
             if ($bestCandidate -and $bestPct -gt 10 -and $bestCandidate -ne $script:primaryAgent) {
                 $origAgent = $script:primaryAgent
-                $origPct = if ($primaryHealth) { $primaryHealth.MaxRemainingPercent } else { 0 }
+                $origPct = if ($primaryHealth) { $primaryHealth.MinRemainingPercent } else { 0 }
                 Write-Host "[delegate.ps1] Quota-aware rebalance: '$origAgent' is low/unavailable ($origPct% remaining), switching primary to '$bestCandidate' ($bestPct% remaining)." -ForegroundColor Yellow
                 $script:primaryAgent = $bestCandidate
             }
@@ -468,7 +470,7 @@ if ($BalanceQuota) {
             foreach ($cand in $rebalanceCandidates) {
                 if ($cand -ne $script:primaryAgent) {
                     $ch = $quotaHealth[$cand]
-                    if ($ch -and $ch.Available -and $ch.MaxRemainingPercent -gt 10) {
+                    if ($ch -and $ch.Available -and $ch.MinRemainingPercent -gt 10) {
                         $normalizedFallbackAgents += $cand
                     }
                 }

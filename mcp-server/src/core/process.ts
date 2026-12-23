@@ -206,7 +206,7 @@ export async function spawnProcess(options: SpawnProcessOptions): Promise<Execut
     }
 
     child.stdout?.on('data', (chunk: Buffer) => {
-      stdoutChunks.push(Buffer.from(chunk));
+      stdoutChunks.push(chunk);
       if (options.onStdout && stdoutDecoder) {
         const text = stdoutDecoder.write(chunk);
         if (text) options.onStdout(text);
@@ -214,7 +214,7 @@ export async function spawnProcess(options: SpawnProcessOptions): Promise<Execut
     });
 
     child.stderr?.on('data', (chunk: Buffer) => {
-      stderrChunks.push(Buffer.from(chunk));
+      stderrChunks.push(chunk);
       if (options.onStderr && stderrDecoder) {
         const text = stderrDecoder.write(chunk);
         if (text) options.onStderr(text);

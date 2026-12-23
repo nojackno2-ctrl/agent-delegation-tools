@@ -199,7 +199,7 @@ $fileName = $resolvedClaude
 $launchArgs = $claudeArgs
 $extension = [IO.Path]::GetExtension($resolvedClaude).ToLowerInvariant()
 if ($extension -eq '.ps1') {
-    $fileName = Join-Path $PSHOME 'powershell.exe'
+    $fileName = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
     $launchArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $resolvedClaude) + $claudeArgs
 }
 

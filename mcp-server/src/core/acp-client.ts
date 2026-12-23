@@ -109,7 +109,7 @@ export async function runAcpPrompt(options: AcpPromptOptions): Promise<Execution
     let gracefulShutdown = false;
     let sessionId: string | undefined;
     let nextId = 1;
-    let stdoutBuf = '';
+    let stdoutParts: string[] = [];
     const stdoutDecoder = new StringDecoder('utf8');
 
     const assistantChunks: string[] = [];
@@ -248,16 +248,27 @@ export async function runAcpPrompt(options: AcpPromptOptions): Promise<Execution
     };
 
     child.stdout?.on('data', (chunk: Buffer) => {
-      stdoutBuf += stdoutDecoder.write(chunk);
-      const lines = stdoutBuf.split('\n');
-      stdoutBuf = lines.pop() ?? '';
-      for (const line of lines) {
-        handleLine(line);
+      const decoded = stdoutDecoder.write(chunk);
+      let newlineIdx = decoded.indexOf('\n');
+      if (newlineIdx === -1) {
+        if (decoded) stdoutParts.push(decoded);
+        return;
+      }
+      stdoutParts.push(decoded.slice(0, newlineIdx));
+      handleLine(stdoutParts.join(''));
+      stdoutParts = [];
+      let start = newlineIdx + 1;
+      while ((newlineIdx = decoded.indexOf('\n', start)) !== -1) {
+        handleLine(decoded.slice(start, newlineIdx));
+        start = newlineIdx + 1;
+      }
+      if (start < decoded.length) {
+        stdoutParts.push(decoded.slice(start));
       }
     });
 
-    child.stderr?.on('data', (chunk) => {
-      stderrChunks.push(Buffer.from(chunk));
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderrChunks.push(chunk);
       options.onProgress?.();
     });
 
@@ -270,10 +281,14 @@ export async function runAcpPrompt(options: AcpPromptOptions): Promise<Execution
       if (killGraceTimer) clearTimeout(killGraceTimer);
       options.signal?.removeEventListener('abort', abort);
 
-      stdoutBuf += stdoutDecoder.end();
-      if (stdoutBuf.trim()) {
-        handleLine(stdoutBuf);
-        stdoutBuf = '';
+      const tail = stdoutDecoder.end();
+      if (tail) stdoutParts.push(tail);
+      if (stdoutParts.length > 0) {
+        const remaining = stdoutParts.join('');
+        stdoutParts = [];
+        if (remaining.trim()) {
+          handleLine(remaining);
+        }
       }
 
       const durationMs = Date.now() - startTime;

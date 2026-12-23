@@ -87,7 +87,7 @@ function Start-DelegationTask {
     $encodedHarness = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($harness))
 
     $startInfo = New-Object Diagnostics.ProcessStartInfo
-    $startInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+    $startInfo.FileName = Join-Path $PSHOME $(if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' })
     $startInfo.Arguments = "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $encodedHarness"
     $startInfo.WorkingDirectory = $Task.WorkDir
     $startInfo.UseShellExecute = $false

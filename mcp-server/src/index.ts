@@ -79,10 +79,10 @@ Rules:
    the SAME subscription quota as the parent (${hostLabel}) host, so it offloads
    context but not quota; auto-routing never picks ${hostAgent}. Reach for ${hostAgent}
    only when explicitly asked or when ${ext1} and ${ext2} are both depleted.
-3. Let quota drive routing. balance_quota is on by default: live quotas for all
-   three CLIs are read before dispatch (10s cache) and a depleted provider is
-   skipped and failed over automatically. Call get_agent_quotas when the user
-   asks about remaining usage.
+3. Let quota drive routing. balance_quota is on by default: the primary CLI's
+   live quota is read before dispatch (10s cache). If it is depleted or fails,
+   the other CLIs are read and the task fails over automatically. Call
+   get_agent_quotas when the user asks about remaining usage.
 4. Subagents run with workspace-write by default, allowing delegated agents to
    read and modify files under work_dir without interactive permission prompts.
    Use read-only when the task is analysis-only. Sandbox reality: only Codex
