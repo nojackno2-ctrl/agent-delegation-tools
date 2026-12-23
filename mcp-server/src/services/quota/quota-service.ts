@@ -66,7 +66,47 @@ function markProviderState(
   }
 }
 
-export function markProviderDepleted(agent: AgentName): void {
+export type AgyQuotaPool = 'Gemini' | 'Claude / GPT';
+
+export function agyQuotaPool(model?: string): AgyQuotaPool | null {
+  if (!model) return null;
+  if (/claude|opus|sonnet|gpt/i.test(model)) return 'Claude / GPT';
+  if (/gemini|helium|neon|carbon|argon|hydrogen|orchestrator|flash|pro/i.test(model)) return 'Gemini';
+  return null;
+}
+
+function filterAgyPoolWindows<T extends { name: string }>(windows: T[], pool: AgyQuotaPool): T[] {
+  const marker = `(${pool})`;
+  return windows.filter((w) => w.name.includes(marker));
+}
+
+export function markProviderDepleted(agent: AgentName, agyModel?: string): void {
+  if (agent === 'agy') {
+    const pool = agyQuotaPool(agyModel);
+    if (pool) {
+      const existing = quotaCache.get(agent);
+      if (!existing) {
+        bumpEpoch(agent);
+        return;
+      }
+      if (existing.report.availability === 'available' && existing.report.windows) {
+        const matching = filterAgyPoolWindows(existing.report.windows, pool);
+        if (matching.length > 0) {
+          bumpEpoch(agent);
+          for (const w of matching) {
+            w.remainingPercent = 0;
+            w.usedPercent = 100;
+          }
+          existing.timestamp = Date.now();
+          if (existing.report.windows.every((w) => w.remainingPercent === 0)) {
+            existing.report.availability = 'depleted';
+          }
+          existing.report.message = `AGY ${pool} quota limit reached during execution.`;
+          return;
+        }
+      }
+    }
+  }
   markProviderState(agent, 'depleted', 'Provider quota limit reached during execution.');
 }
 
@@ -84,6 +124,7 @@ export interface QuotaQueryOptions {
   workDir?: string;
   bypassCache?: boolean;
   ttlMs?: number;
+  agyModel?: string;
 }
 
 export async function getAgentQuota(
@@ -152,7 +193,7 @@ export async function getAllQuotas(options?: QuotaQueryOptions): Promise<AgentQu
   ]);
 }
 
-export function evaluateProviderHealth(report: AgentQuotaReport): ProviderHealth {
+export function evaluateProviderHealth(report: AgentQuotaReport, agyModel?: string): ProviderHealth {
   if (report.availability !== 'available' || !report.windows || report.windows.length === 0) {
     return {
       agent: report.agent,
@@ -162,8 +203,19 @@ export function evaluateProviderHealth(report: AgentQuotaReport): ProviderHealth
     };
   }
 
+  let windows = report.windows;
+  if (report.agent === 'agy' && agyModel) {
+    const pool = agyQuotaPool(agyModel);
+    if (pool) {
+      const matching = filterAgyPoolWindows(report.windows, pool);
+      if (matching.length > 0) {
+        windows = matching;
+      }
+    }
+  }
+
   let minRemaining = 100;
-  for (const win of report.windows) {
+  for (const win of windows) {
     if (win.remainingPercent < minRemaining) {
       minRemaining = win.remainingPercent;
     }
@@ -184,7 +236,7 @@ export async function getDynamicQuotaHealth(
   const result: Partial<Record<AgentName, ProviderHealth>> = {};
 
   for (const report of reports) {
-    result[report.agent] = evaluateProviderHealth(report);
+    result[report.agent] = evaluateProviderHealth(report, options?.agyModel);
   }
 
   return result as Record<AgentName, ProviderHealth>;

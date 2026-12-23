@@ -121,6 +121,22 @@ describe('Quota Response Parsers', () => {
       assert.equal(claudeFiveHour.windowDurationMins, 300);
     });
 
+    it('should keep unused pools whose reset time is blank', () => {
+      const res = parseAgyCliUsageOutput([
+        'Gemini Models\tWeekly Limit Remaining\t0%\t2026-12-26T22:10:16Z',
+        'Claude and GPT models\tWeekly Limit Remaining\t100%\t',
+        'Claude and GPT models\tFive Hour Limit Remaining\t100%\t',
+      ].join('\n'), new Date().toISOString());
+
+      assert.equal(res.availability, 'available');
+      assert.deepEqual(
+        res.windows?.map((w) => [w.name, w.remainingPercent, w.resetsAt ?? null, w.resetsAtUnix ?? null]).slice(1),
+        [['agy (Claude / GPT) 7d', 100, null, null], ['agy (Claude / GPT) 5h', 100, null, null]]
+      );
+      assert.equal(evaluateProviderHealth(res, 'claude-opus-5-5').minRemainingPercent, 100);
+      assert.equal(evaluateProviderHealth(res, 'gemini-helium').available, false);
+    });
+
     it('should reject output without authoritative quota window labels', () => {
       const res = parseAgyCliUsageOutput('Usage is healthy', new Date().toISOString());
       assert.equal(res.availability, 'unavailable');

@@ -181,6 +181,12 @@ if ($env:FAKE_AGY_SLEEP_MS) { Start-Sleep -Milliseconds ([int]$env:FAKE_AGY_SLEE
         $short = $shortJson -join [Environment]::NewLine | ConvertFrom-Json
         Assert-Equal 'unavailable' $short.availability 'Five-hour-only output must fail closed.'
         Assert-Equal 300 $short.windows[0].windowDurationMins 'Short-window diagnostics must not become weekly.'
+        $env:FAKE_AGY_CLI_USAGE_OUTPUT = "Claude and GPT models`tWeekly Limit Remaining`t100%`t"
+        $unusedJson = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Agent agy -Json
+        $unused = $unusedJson -join [Environment]::NewLine | ConvertFrom-Json
+        Assert-Equal 'available' $unused.availability 'An unused pool has a blank reset time and must still be reported.'
+        Assert-Equal 'agy (Claude / GPT) 7d' $unused.windows[0].name 'The unused pool must keep its name.'
+        Assert-True ($null -eq $unused.windows[0].resetsAt) 'A blank reset time must be reported as null.'
     }
     finally {
         $env:AGY_CLI_PATH = $previousAgyPath

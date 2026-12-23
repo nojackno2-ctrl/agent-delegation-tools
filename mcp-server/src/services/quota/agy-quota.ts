@@ -26,7 +26,8 @@ export async function readAgyCliUsage(executable: string, timeoutSec: number): P
   });
 }
 
-const AGY_USAGE_WINDOW_PATTERN = /^(Gemini Models|Claude and GPT models)\s+(Weekly Limit Remaining|Five Hour Limit Remaining)\s+(\d+(?:\.\d+)?)%\s+(\S+)\s*$/i;
+// The reset time is blank while a pool is unused (100% remaining).
+const AGY_USAGE_WINDOW_PATTERN = /^(Gemini Models|Claude and GPT models)\s+(Weekly Limit Remaining|Five Hour Limit Remaining)\s+(\d+(?:\.\d+)?)%(?:\s+(\S+))?\s*$/i;
 
 export function parseAgyCliUsageOutput(rawOutput: string, observedAt: string): AgentQuotaReport {
   const windows: QuotaWindow[] = [];
@@ -38,8 +39,8 @@ export function parseAgyCliUsageOutput(rawOutput: string, observedAt: string): A
     const pool = /gemini/i.test(match[1]) ? 'Gemini' : 'Claude / GPT';
     const isWeekly = /weekly/i.test(match[2]);
     const remainingPercent = Math.max(0, Math.min(100, Math.round(Number(match[3]))));
-    const resetsAt = match[4];
-    const parsedReset = Date.parse(resetsAt);
+    const resetsAt = match[4] ?? null;
+    const parsedReset = resetsAt ? Date.parse(resetsAt) : NaN;
 
     windows.push({
       name: `agy (${pool}) ${isWeekly ? '7d' : '5h'}`,

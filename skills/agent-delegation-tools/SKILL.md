@@ -136,6 +136,7 @@ When the parent runs under `CodexSandboxOffline`, invoke external CLIs and quota
 ### Quota-Aware Load Balancing Rule
 
 - When a provider has `<= 10%` remaining quota or is in an `unavailable`/rate-limited state, **do not route new tasks to it**.
+- AGY has two independent pools (Gemini and Claude/GPT). Judge it only by the pool of the model it will run: an exhausted Claude/GPT pool does not block `gemini-helium`. The model is never switched automatically; if its pool is exhausted, the task goes to another provider.
 - Instead, route to the healthiest provider (e.g. AGY Gemini Helium or AGY Claude / GPT) and specify fallback chains.
 - Pass `-BalanceQuota` to `delegate.ps1` to perform automated quota balancing across backends.
 

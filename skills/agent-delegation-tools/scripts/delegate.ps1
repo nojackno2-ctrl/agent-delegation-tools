@@ -110,16 +110,31 @@ function Format-WindowsArgument {
     return '"' + $escaped + '"'
 }
 
+function Get-AgyQuotaPool {
+    param([string]$Model)
+    if ($Model -match '(?i)claude|opus|sonnet|gpt') { return 'Claude / GPT' }
+    if ($Model -match '(?i)gemini|helium|neon|carbon|argon|hydrogen|orchestrator|flash|pro') { return 'Gemini' }
+    return $null
+}
+
 function ConvertTo-QuotaHealth {
-    param($Record)
-    $values = @($Record.windows | Where-Object { $null -ne $_.remainingPercent } | ForEach-Object { [int]$_.remainingPercent })
+    param($Record, [string]$AgyModel)
+    $windows = @($Record.windows)
+    if ($Record.agent -eq 'agy') {
+        $pool = Get-AgyQuotaPool -Model $AgyModel
+        if ($pool) {
+            $matchingWindows = @($windows | Where-Object { ([string]$_.name).IndexOf("($pool)", [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+            if ($matchingWindows.Count -gt 0) { $windows = $matchingWindows }
+        }
+    }
+    $values = @($windows | Where-Object { $null -ne $_.remainingPercent } | ForEach-Object { [int]$_.remainingPercent })
     $available = ($Record.availability -eq 'available' -and $values.Count -gt 0)
     $minimum = if ($available) { ($values | Measure-Object -Minimum).Minimum } else { 0 }
     return [pscustomobject]@{ Available = $available; MinRemainingPercent = $minimum }
 }
 
 function Get-DynamicQuotaHealth {
-    param([string]$ScriptDir, [string]$CodexExecutable, [string]$TargetWorkDir)
+    param([string]$ScriptDir, [string]$CodexExecutable, [string]$TargetWorkDir, [string]$AgyModel)
 
     if ($env:FAKE_STATUS_RESPONSE) {
         try {
@@ -127,7 +142,7 @@ function Get-DynamicQuotaHealth {
             $health = @{}
             foreach ($r in $records) {
                 $agentName = [string]$r.agent
-                $health[$agentName] = ConvertTo-QuotaHealth $r
+                $health[$agentName] = ConvertTo-QuotaHealth $r -AgyModel $AgyModel
             }
             return $health
         }
@@ -171,7 +186,7 @@ function Get-DynamicQuotaHealth {
                 if ($child.Process.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($out)) { continue }
                 $record = $out | ConvertFrom-Json
                 if ([string]$record.agent -ne $child.Agent) { continue }
-                $health[$child.Agent] = ConvertTo-QuotaHealth $record
+                $health[$child.Agent] = ConvertTo-QuotaHealth $record -AgyModel $AgyModel
                 $successCount++
             }
             catch { }
@@ -231,7 +246,7 @@ function Get-BackendModel {
         'claude' { $ClaudeModel }
     }
     if ($specific) { return $specific }
-    if ($Backend -eq $script:primaryAgent -and $Model) { return $Model }
+    if ($Backend -eq $script:requestedAgent -and $Model) { return $Model }
     return $script:DefaultBackendModel[$Backend]
 }
 
@@ -244,7 +259,7 @@ function Get-BackendEffort {
         'claude' { $ClaudeEffort }
     }
     if ($specific) { return $specific }
-    if ($Backend -eq $script:primaryAgent -and $Effort) { return $Effort }
+    if ($Backend -eq $script:requestedAgent -and $Effort) { return $Effort }
     return $script:DefaultBackendEffort[$Backend]
 }
 
@@ -422,6 +437,8 @@ if ($script:primaryAgent -eq 'auto') {
     }
 }
 
+$script:requestedAgent = $script:primaryAgent
+
 $normalizedFallbackAgents = @()
 foreach ($fallbackValue in @($FallbackAgent)) {
     foreach ($fallbackPart in ([string]$fallbackValue -split ',')) {
@@ -435,7 +452,7 @@ foreach ($fallbackValue in @($FallbackAgent)) {
 }
 
 if ($BalanceQuota) {
-    $quotaHealth = Get-DynamicQuotaHealth -ScriptDir $script:scriptDirectory -CodexExecutable $CodexPath -TargetWorkDir $WorkDir
+    $quotaHealth = Get-DynamicQuotaHealth -ScriptDir $script:scriptDirectory -CodexExecutable $CodexPath -TargetWorkDir $WorkDir -AgyModel (Get-BackendModel -Backend 'agy')
     if ($quotaHealth) {
         # External CLIs are considered first; the Claude CLI joins only when
         # neither of them has headroom, since it shares the parent's quota.

@@ -8,6 +8,17 @@
 - Known open issues: reconnect hosts after rebuilding; desktop request timeouts require dispatch/poll; AGY /usage takes about 3-6 s; Codex sandbox ACL setup can fail for orphaned repo ownership; read-only nested MCP calls can require approval. Only Codex workspace-write provides OS sandbox confinement; AGY/Claude write modes skip prompts.
 - Older history (before 2026-11-26): [docs/handoff-archive.md](docs/handoff-archive.md). Read it only when a past decision matters. When this file grows past about ten dated entries, move the oldest there verbatim.
 
+## 2026-12-23 Claude（調度）＋ AGY／Codex（實作）：AGY 額度池依模型分開判斷
+
+- **分池判斷**：AGY 的 Gemini 與 Claude／GPT 額度池互相獨立，健康度只取所用模型所屬池的最小值（MCP 的 `evaluateProviderHealth(report, agyModel)`、wrapper 的 `ConvertTo-QuotaHealth -AgyModel`）。無法辨識的模型或找不到對應視窗時，仍取全部視窗的最小值。不會自動換模型；所選模型的池耗盡時，照舊轉給其他供應商。
+- **分池標記耗盡**：`markProviderDepleted('agy', model)` 只歸零該模型的池；沒有快取時不寫入，讓下次重新讀取。登入／設定錯誤仍套用到整個 AGY。
+- **修正 `/usage` 解析**（MCP 與 `status.ps1`）：額度池未使用（100%）時重置時間是空的，舊規則會丟掉整行，導致該池消失；若因此沒有任何每週視窗，整個 AGY 會被判為不可用。現在保留該行，`resetsAt` 為 `null`。
+- **修正 `-Model`／`-Effort` 外洩**（`delegate.ps1`）：`-BalanceQuota` 改派後，原本給主力的模型名會傳給新的 CLI（假 CLI 記錄到 AGY 收到 `--model gpt-6.1-sol`）。現在只套用於最初指定的後端。
+- **測試穩定性**：`acp-client.test.ts` 的逾時測試時限由 0.3 秒改為 2 秒，避免比假 CLI 冷啟動還短而偶發失敗；斷言不變。
+- 驗證：實機 `/usage` 四個視窗皆可讀取（Gemini 72%、Claude／GPT 100%），兩種模型得到各自的結果；`npm run lint`、`npm test`（132/132，連續 3 次）、`tests/run-all.ps1`（10/10）、`validate.ps1`（52 pass／0 fail／1 skip）。`install.ps1 -All` 已同步 4 份技能副本（重跑 `updated 0`）；未執行 `register.js`（schema 未變）。
+- 未驗證：池真的耗盡時的轉移只用假 CLI 測過。既有 MCP 連線需重啟才會載入新版 `dist`。
+- 注意：在 Git Bash 執行 `agy -p /usage` 會被改寫成檔案路徑並送出真正的提示，請用 PowerShell 或 `MSYS_NO_PATHCONV=1`。
+
 ## 2026-12-23 Claude（調度）＋ AGY／Codex（實作）：派工延遲、額度平衡與測試時間最佳化
 
 - **MCP 惰性額度查詢**（`delegate-service.ts`）：派工前只讀主力 CLI 的額度，健康就立即執行；主力不健康時維持原本的三家排序。主力執行後以 `10`／`78`／`79` 失敗，且已排入的候選（含明確指定的 `fallbackAgent`）都用完，才讀其餘 CLI。主力沿用執行前的健康度來排序，否則快取已標成耗盡，會誤把主機自己的 `claude` 拉進候選。工具參數與 10 秒快取不變，只更新說明文字。
@@ -21,7 +32,7 @@
 - **交接檔瘦身**：本檔由 72 KB 降至約 17 KB，2026-11-26 以前的條目原文移至 `docs/handoff-archive.md`，並重寫過時的 Current state。
 - 驗證：`npm run lint`、`npm test`（126/126）、`tests/run-all.ps1`（10/10，`pwsh` 與 5.1 皆跑過）、`validate.ps1`（52 pass／0 fail／1 skip）。
 - 技能同步：`install.ps1 -All` 已更新 4 份個人技能副本的 6 個腳本，重跑 `-DryRun` 確認 `updated 0`。未執行 `register.js`（schema 未變）。
-- 已知限制：AGY 回報 Gemini 與 Claude／GPT 兩個獨立額度池，取最小值時，Claude／GPT 池耗盡會連帶略過用 `gemini-helium` 的 AGY。MCP 原本就是如此，這次只是讓 wrapper 一致，尚未依模型區分額度池。
+- 後續：當時 AGY 尚未依模型區分額度池，已於下一則（2026-12-23 AGY 額度池）處理。
 - 未驗證：沒有用真實模型跑完整派工或真實的額度耗盡轉移，只用假 CLI。短時間密集查詢 Claude 額度端點會得到 HTTP 429，該次會顯示為 `unavailable`。既有 MCP 連線需重啟才會載入新版 `dist`。
 
 ## 2026-12-22 Antigravity：檢查所有 AI 可呼叫模型並修正 AGY 1.6.1 顯示名稱正規化

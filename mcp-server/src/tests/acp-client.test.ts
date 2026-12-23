@@ -87,7 +87,8 @@ describe('AGY ACP Client', () => {
         prompt: 'slow task',
         workDir: dir,
         agyPath: agy,
-        timeoutSec: 0.3,
+        // Must outlast the fake CLI cold start, or there is no session to cancel.
+        timeoutSec: 2,
       });
 
       assert.equal(res.exitCode, EXIT_CODES.TIMEOUT);

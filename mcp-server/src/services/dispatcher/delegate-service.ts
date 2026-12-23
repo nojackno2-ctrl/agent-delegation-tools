@@ -3,7 +3,7 @@ import { evaluateProviderHealth, getAgentQuota, getDynamicQuotaHealth, markProvi
 import { invokeAgy } from '../invokers/agy-invoker.js';
 import { invokeCodex } from '../invokers/codex-invoker.js';
 import { invokeClaude } from '../invokers/claude-invoker.js';
-import { defaultAgentForTaskType, DEFAULT_SANDBOX, isExternalAgent, isWriteSandbox } from '../../core/defaults.js';
+import { DEFAULT_MODELS, defaultAgentForTaskType, DEFAULT_SANDBOX, isExternalAgent, isWriteSandbox } from '../../core/defaults.js';
 import { writeRunLog, generateRunId, truncateTail } from '../../core/logging.js';
 
 export interface DelegateOptions {
@@ -57,6 +57,7 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
   // but not quota; it is reachable only by naming it explicitly.
   const explicitAgent = options.agent && options.agent !== 'auto' ? options.agent : null;
   let primaryAgent: AgentName = explicitAgent ?? defaultAgentForTaskType(taskType);
+  const agyModel = options.agyModel || DEFAULT_MODELS.agy.model;
 
   const fallbackChain: AgentName[] = [];
   if (options.signal?.aborted) {
@@ -84,13 +85,14 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
   if (balanceQuota && options.fallbackAgent !== 'none' && !options.signal?.aborted) {
     try {
       const primaryPreRun = evaluateProviderHealth(
-        await getAgentQuota(primaryAgent, { workDir: options.workDir, timeoutSec: 15 })
+        await getAgentQuota(primaryAgent, { workDir: options.workDir, timeoutSec: 15 }),
+        agyModel
       );
 
       if (primaryPreRun.available) {
         healthyPrimary = primaryPreRun;
       } else {
-        const healthMap = await getDynamicQuotaHealth({ workDir: options.workDir, timeoutSec: 15 });
+        const healthMap = await getDynamicQuotaHealth({ workDir: options.workDir, timeoutSec: 15, agyModel });
         const healthy = rankHealthyAgents(healthMap, explicitAgent);
         const primaryHealth = healthMap[primaryAgent];
 
@@ -161,7 +163,7 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
     const primaryHealth = healthyPrimary;
     healthyPrimary = null;
     try {
-      const healthMap = await getDynamicQuotaHealth({ workDir: options.workDir, timeoutSec: 15 });
+      const healthMap = await getDynamicQuotaHealth({ workDir: options.workDir, timeoutSec: 15, agyModel });
       for (const cand of rankHealthyAgents({ ...healthMap, [primaryAgent]: primaryHealth }, explicitAgent)) {
         if (!candidateAgents.includes(cand)) candidateAgents.push(cand);
       }
@@ -213,7 +215,7 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
     // Only quota exhaustion marks depletion; configuration/environment failures
     // skip to the next backend without changing subscription health.
     if (res.exitCode === EXIT_CODES.QUOTA_EXCEEDED) {
-      markProviderDepleted(currentAgent);
+      markProviderDepleted(currentAgent, agyModel);
       await queueRemainingCandidates(i);
       continue;
     }

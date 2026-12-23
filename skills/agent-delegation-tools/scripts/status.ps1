@@ -463,7 +463,8 @@ function Parse-AgyCliUsageOutput {
     $windows = New-Object 'Collections.Generic.List[object]'
     foreach ($rawLine in ($RawOutput -split "`r?`n")) {
         $line = $rawLine.Trim()
-        if ($line -notmatch '^(Gemini Models|Claude and GPT models)\s+(Weekly Limit Remaining|Five Hour Limit Remaining)\s+(\d+(?:\.\d+)?)%\s+(\S+)\s*$') {
+        # The reset time is blank while a pool is unused (100% remaining).
+        if ($line -notmatch '^(Gemini Models|Claude and GPT models)\s+(Weekly Limit Remaining|Five Hour Limit Remaining)\s+(\d+(?:\.\d+)?)%(?:\s+(\S+))?\s*$') {
             continue
         }
 
@@ -472,11 +473,11 @@ function Parse-AgyCliUsageOutput {
         $poolLabel = $Matches[1]
         $windowLabel = $Matches[2]
         $remainingRaw = $Matches[3]
-        $resetIso = $Matches[4]
+        $resetIso = if ($Matches[4]) { $Matches[4] } else { $null }
         $pool = if ($poolLabel -match '(?i)Gemini') { 'Gemini' } else { 'Claude / GPT' }
         $isWeekly = $windowLabel -match '(?i)Weekly'
         $remainingPercent = [int][Math]::Round([Math]::Max(0.0, [Math]::Min(100.0, [double]$remainingRaw)))
-        $resetUnix = try { [DateTimeOffset]::Parse($resetIso).ToUnixTimeSeconds() } catch { $null }
+        $resetUnix = if ($resetIso) { try { [DateTimeOffset]::Parse($resetIso).ToUnixTimeSeconds() } catch { $null } } else { $null }
 
         $windows.Add([ordered]@{
             name = "agy ($pool) $(if ($isWeekly) { '7d' } else { '5h' })"

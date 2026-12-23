@@ -297,6 +297,48 @@ try {
     Assert-True (-not (Test-Path -LiteralPath $codexArgsFile)) 'BalanceQuota must not launch depleted Codex.'
 
     Clear-BackendEvidence $evidenceFiles
+    $env:FAKE_STATUS_RESPONSE = @'
+[
+  { "agent": "codex", "availability": "available", "windows": [{ "name": "codex", "remainingPercent": 0 }] },
+  { "agent": "agy", "availability": "available", "windows": [{ "name": "agy (Gemini) 7d", "remainingPercent": 85 }, { "name": "agy (Gemini) 5h", "remainingPercent": 90 }, { "name": "agy (Claude / GPT) 7d", "remainingPercent": 0 }, { "name": "agy (Claude / GPT) 5h", "remainingPercent": 0 }] },
+  { "agent": "claude", "availability": "unavailable", "windows": [] }
+]
+'@
+    $geminiPool = Invoke-EncodedChild '& $env:TEST_WRAPPER -Agent codex -BalanceQuota -AgyPath $env:TEST_AGY -CodexPath $env:TEST_CODEX -WorkDir $env:TEST_WORKDIR -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $geminiPool.ExitCode 'Healthy AGY Gemini pool should be used.'
+    Assert-True (Test-Path -LiteralPath $agyArgsFile -PathType Leaf) 'Healthy Gemini pool must launch AGY.'
+    Assert-True (-not (Test-Path -LiteralPath $codexArgsFile)) 'Depleted Codex must not launch.'
+
+    Clear-BackendEvidence $evidenceFiles
+    $modelRebalance = Invoke-EncodedChild '& $env:TEST_WRAPPER -Agent codex -Model gpt-6.1-sol -BalanceQuota -AgyPath $env:TEST_AGY -CodexPath $env:TEST_CODEX -WorkDir $env:TEST_WORKDIR -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $modelRebalance.ExitCode 'Model rebalance should succeed.'
+    $agyRebalanceArgs = Read-RecordedArguments $agyArgsFile
+    Assert-True ($agyRebalanceArgs -contains 'gemini-helium') 'Rebalanced AGY must use its default model.'
+    Assert-True (-not ($agyRebalanceArgs -contains 'gpt-6.1-sol')) 'Codex model must not leak into AGY.'
+
+    $env:FAKE_STATUS_RESPONSE = $env:FAKE_STATUS_RESPONSE.Replace('"name": "codex", "remainingPercent": 0', '"name": "codex", "remainingPercent": 90')
+    foreach ($modelOption in @('-AgyModel', '-Model')) {
+        Clear-BackendEvidence $evidenceFiles
+        $claudePool = Invoke-EncodedChild "& `$env:TEST_WRAPPER -Agent agy $modelOption claude-opus-5-5 -BalanceQuota -AgyPath `$env:TEST_AGY -CodexPath `$env:TEST_CODEX -WorkDir `$env:TEST_WORKDIR -Prompt `$env:TEST_PROMPT"
+        Assert-Equal 0 $claudePool.ExitCode "Depleted AGY Claude pool should rebalance with $modelOption."
+        Assert-True (Test-Path -LiteralPath $codexArgsFile -PathType Leaf) "Codex must launch with $modelOption."
+        Assert-True (-not (Test-Path -LiteralPath $agyArgsFile)) "AGY must not launch with depleted Claude pool and $modelOption."
+    }
+
+    Clear-BackendEvidence $evidenceFiles
+    $env:FAKE_STATUS_RESPONSE = @'
+[
+  { "agent": "codex", "availability": "available", "windows": [{ "name": "codex", "remainingPercent": 90 }] },
+  { "agent": "agy", "availability": "available", "windows": [{ "name": "agy (Gemini)", "remainingPercent": 0 }, { "name": "agy (Claude / GPT)", "remainingPercent": 85 }] },
+  { "agent": "claude", "availability": "unavailable", "windows": [] }
+]
+'@
+    $healthyClaudePool = Invoke-EncodedChild '& $env:TEST_WRAPPER -Agent agy -AgyModel claude-opus-5-5 -BalanceQuota -AgyPath $env:TEST_AGY -CodexPath $env:TEST_CODEX -WorkDir $env:TEST_WORKDIR -Prompt $env:TEST_PROMPT'
+    Assert-Equal 0 $healthyClaudePool.ExitCode 'Healthy AGY Claude pool should be used.'
+    Assert-True (Test-Path -LiteralPath $agyArgsFile -PathType Leaf) 'Healthy Claude pool must launch AGY.'
+    Assert-True (-not (Test-Path -LiteralPath $codexArgsFile)) 'Healthy AGY must not rebalance to Codex.'
+
+    Clear-BackendEvidence $evidenceFiles
     Remove-Item Env:FAKE_STATUS_RESPONSE
     $env:TEST_STATUS = Join-Path $PSScriptRoot 'fixtures\fake-status.ps1'
     $liveStatus = Invoke-EncodedChild '& $env:TEST_WRAPPER -TaskType implementation -BalanceQuota -AgyPath $env:TEST_AGY -CodexPath $env:TEST_CODEX -WorkDir $env:TEST_WORKDIR -Prompt $env:TEST_PROMPT'
