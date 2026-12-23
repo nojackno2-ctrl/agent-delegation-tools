@@ -235,7 +235,7 @@ Desktop MCP 主機有自己的請求逾時限制，會忽略 `MCP_TOOL_TIMEOUT`�
 3. 用 `get_job_status` 列出本行程的工作或查摘要；需要停止時呼叫 `cancel_job`，它會終止子行程樹並回傳精簡摘要。
 4. 回應採用精簡 JSON（無縮排），總長度預算為 `32000` 字元：單一任務只於失敗或多次嘗試時附精簡 `attempts`（無重複 `outputTail`）；`delegate_parallel` 直接回傳結構化 `tasks` 陣列（不再包一層字串化 JSON），超額時公平分配預算並保留尾端，可搭配 `task_index` 單獨讀取某個任務。寫入模式下若前次嘗試超過 20 秒後才容錯切換，`delegate_task` 會自動加上 hand-off 提示，要求下一個代理先檢查 `git status` / `git diff`。
 
-`invoke_agy`、`invoke_codex`、`invoke_claude` 預設同步（`async=false`），長任務請明確傳 `async=true`，再使用同一套輪詢流程。`delegate_*` 也可傳 `async=false` 同步等待，但仍受主機請求逾時限制。工作結果以原子寫入保存於 `<logsDir>/jobs/<job_id>.json`（`AGENT_DELEGATION_LOG_DIR` 可指定絕對路徑，預設為系統 tmp 下的 log 目錄），在磁碟上保留 **7 天**，可跨伺服器重啟查詢；**執行中的工作不會跨重啟保留**（若原擁有行程已結束，狀態會標記為 `interrupted`）。
+`invoke_agy`、`invoke_codex`、`invoke_claude` 預設同步（`async=false`），長任務請明確傳 `async=true`，再使用同一套輪詢流程。`delegate_*` 也可傳 `async=false` 同步等待，但仍受主機請求逾時限制。工作結果以原子寫入保存於 `<logsDir>/jobs/<job_id>.json`（`AGENT_DELEGATION_LOG_DIR` 可指定絕對路徑，預設為系統 tmp 下的 log 目錄），在磁碟上保留 **7 天**，可跨伺服器重啟查詢；**執行中的工作不會跨重啟保留**（若原擁有行程已結束，狀態會標記為 `interrupted`）。同資料夾的完整執行 log（`*.log`）保留 **14 天**，寫入新 log 時自動清除過期檔案（每小時最多一次），只刪本工具產生的檔名。
 
 ## 沙箱邊界與 Windows 疑難排解
 

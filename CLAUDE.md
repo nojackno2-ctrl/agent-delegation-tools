@@ -21,7 +21,7 @@
 5. **一定要帶 `work_dir`**（絕對路徑，且目錄必須存在），子代理才會落在正確的 repo。
 6. **可平行的工作用 `delegate_parallel`**，批次會在外部 CLI 之間輪流分配。
 7. **長任務先派工再輪詢。** `delegate_task` / `delegate_parallel` 預設 `async=true`，立即回傳 `job_id`；每個工作同一時間只發一次 `get_job_result(job_id, wait_sec=50)`（上限 50）。執行中回應會顯示 `idleSec`、`lastLine`（`delegate_parallel` 另含 `progress`），不需要另外讀 log 或 sleep。`invoke_*` 預設同步，長任務明確設 `async=true`。Desktop MCP 主機有自己的請求逾時且忽略 `MCP_TOOL_TIMEOUT`，不能用子代理不限時取代輪詢。
-8. **追蹤、保留與取消工作。** `get_job_status` 省略 `job_id` 列出本行程工作；`cancel_job(job_id)` 終止子行程樹（退出碼 `130`）。完成結果在磁碟保留 **7 天**，伺服器重啟後仍可查詢；**執行中的工作不會跨重啟保留**，會標為 `interrupted`，重派前先檢查工作樹。回應為精簡 JSON（總預算 `32000` 字元），`delegate_parallel` 直接回傳結構化 `tasks`，超額可搭配 `task_index` 單獨讀取；同一結果 30 秒內重複輪詢只回精簡摘要，需重取請傳 `refetch=true`。收到 ID 不代表成功，仍須驗證結果與 diff。
+8. **追蹤、保留與取消工作。** `get_job_status` 省略 `job_id` 列出本行程工作；`cancel_job(job_id)` 終止子行程樹（退出碼 `130`）。完成結果在磁碟保留 **7 天**，伺服器重啟後仍可查詢；**執行中的工作不會跨重啟保留**，會標為 `interrupted`，重派前先檢查工作樹。完整執行 log 保留 **14 天**後自動清除。回應為精簡 JSON（總預算 `32000` 字元），`delegate_parallel` 直接回傳結構化 `tasks`，超額可搭配 `task_index` 單獨讀取；同一結果 30 秒內重複輪詢只回精簡摘要，需重取請傳 `refetch=true`。收到 ID 不代表成功，仍須驗證結果與 diff。
 9. **顧問模式（跨供應商最強模型唯讀諮詢）。** 當主對話以較便宜的模型執行，遇到棘手 bug、架構抉擇或設計瓶頸時，可呼叫 `consult_advisor` 以**唯讀模式**向高階顧問討論解法，不交出檔案修改權；Claude、AGY、Codex 主機皆可跨家呼叫彼此的最強模型：
     - `agy`：`gemini-4-neon`（effort `xhigh`）
     - `codex`：`gpt-6.3-astra`（effort `max`）
