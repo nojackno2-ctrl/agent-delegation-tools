@@ -27,7 +27,7 @@
     - `codex`：`gpt-6.3-astra`（effort `max`）
     - `claude`：`claude-opus-5-5`（effort `max`）
     用 `configure_advisor` 查看或設定本對話預設顧問（`auto`｜`agy`｜`codex`｜`claude`）。`consult_advisor` 預設 `async=true`，搭配 `get_job_result` 輪詢。
-10. **Codex 目標模式與斷線。** 要用 Codex 目標工具（`create_goal`）時設 `codex_ephemeral=false`（`invoke_codex` 為 `ephemeral=false`）。Codex 一開始就連不上端點超過 90 秒時，會以退出碼 `79` 結束並切換備援；先檢查網路與 `~/.codex/config.toml` 的 `openai_base_url`。
+10. **Codex 目標模式與斷線。** `delegate_task`／`delegate_parallel` 的寫入模式 `implementation`／`scaffolding` 任務在 Codex 執行時預設啟用 Goal Mode（`codex_ephemeral` 改為三態：未設定＝上述任務用持久執行緒＋`create_goal`／`update_goal` 指示＋`exec resume` 續跑並保留 ASCII junction 至結束、缺狀態行最多補跑 1 次，其餘任務 ephemeral；`true`＝舊版 ephemeral 且無目標提示；`false`＝持久執行緒）。若 `resume` 無 session id 或在做事前失敗（session not found / unsupported option），該輪退回新執行的 hand-off 提示；額度／認證／環境失敗沿用既有容錯切換。`invoke_codex` 維持原始單輪行為與預設 `ephemeral=true`（需目標工具時傳 `ephemeral=false`）。`read-only`、`analysis`、`review` 不加目標提示也不續跑。Codex 一開始就連不上端點超過 90 秒時，會以退出碼 `79` 結束並切換備援；先檢查網路與 `~/.codex/config.toml` 的 `openai_base_url`。
 
 ## 例外
 

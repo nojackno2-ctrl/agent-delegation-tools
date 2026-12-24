@@ -92,14 +92,29 @@ Rules:
 5. Always pass work_dir (absolute path) so the subagent lands in the right repo.
 6. Batch independent units through delegate_parallel; it spreads them round-robin
    across the external CLIs (${ext1}, ${ext2}) with per-task quota failover.
-7. Async flow: delegate_task and delegate_parallel default to async=true, returning
-   a job_id immediately. Issue one get_job_result poll per job at a time, using
-   wait_sec=50 for long jobs. Running responses show idleSec and lastLine; no
-   need to read logs or sleep. Results are capped; use task_index for one task
-   and refetch=true to retrieve a recently returned result again.
-   invoke_* defaults to async=false for synchronous work; pass async=true for
-   longer tasks. get_job_status lists jobs, and cancel_job aborts running tasks.
-   Finished results survive server restarts on disk for 7 days; running jobs do not.
+7. Async flow & completion contract: delegate_task and delegate_parallel default
+   to async=true, returning a job_id immediately. Issue one get_job_result poll
+   per job at a time, using wait_sec=50 for long jobs. Running responses show
+   idleSec, lastLine, and current round; no need to read logs or sleep.
+   For write-capable implementation/scaffolding tasks, delegate_* appends a
+   completion contract (DELEGATION_STATUS: complete|partial|blocked), strips that
+   line, and auto-continues partial exit-0 runs on the same agent up to
+   max_continuations times (default 3, env AGENT_DELEGATION_MAX_CONTINUATIONS;
+   0 disables continuation). When Codex runs these tasks with codex_ephemeral
+   unset (or false), it uses Codex Goal Mode (persistent thread, create_goal /
+   update_goal instructions, codex exec resume <session-id> for continuations
+   with the same ASCII junction cwd, and at most one resume if the status line is
+   missing; falls back to fresh hand-off if resume fails before work). Explicit
+   codex_ephemeral=true restores ephemeral mode without goal text. timeout_sec is
+   a total budget across rounds. Final responses include completion and rounds;
+   partial/blocked exit-0 jobs end with terminal status "incomplete" (exitCode
+   remains 0). Read-only/analysis/review and invoke_* runs never add the
+   contract, goal text, or auto-continue (invoke_codex keeps ephemeral=true default).
+   Results are capped; use task_index for one task and refetch=true to retrieve
+   a recently returned result again. invoke_* defaults to async=false for
+   synchronous raw runs; pass async=true for longer tasks. get_job_status lists
+   jobs, and cancel_job aborts running tasks. Finished results survive server
+   restarts on disk for 7 days; running jobs do not.
    同步呼叫可用 async=false；長任務先派工，再輪詢 get_job_result，避免主機逾時。
 8. Advisor Mode (cross-provider top-tier consultation): when working with a cheaper
     executor model and hitting a hard bug, architectural decision, or design impasse,
@@ -152,7 +167,7 @@ async function main() {
         },
         {
           name: 'get_job_result',
-          description: 'Wait up to wait_sec (default 25, max 50) for a job; returns progress while running and the result when finished. Issue one poll per job at a time. Use task_index for one parallel task and refetch=true to retrieve a recent result again.',
+          description: 'Wait up to wait_sec (default 25, max 50) for a job; returns progress (including current round) while running and the result (including completion and rounds) when finished (terminal statuses: succeeded, incomplete, failed, timed_out, cancelled, interrupted). Issue one poll per job at a time. Use task_index for one parallel task and refetch=true to retrieve a recent result again.',
           inputSchema: toToolSchema('get_job_result', getJobResultSchema),
           annotations: { readOnlyHint: true, destructiveHint: false },
         },
@@ -172,35 +187,35 @@ async function main() {
         {
           name: 'delegate_task',
           description:
-            `Defaults to async=true: returns job_id; poll get_job_result for completion. PREFERRED way to get work done: hand a task to an external subagent CLI instead of doing it in the parent agent. Auto-routes by task type and live quota (agy = ${DEFAULT_MODELS.agy.model} ${DEFAULT_MODELS.agy.effort}, codex = ${DEFAULT_MODELS.codex.model} ${DEFAULT_MODELS.codex.effort}), fails over when a provider is depleted, and runs write-capable by default so the subagent edits files under work_dir without any approval prompt.`,
+            `Defaults to async=true: returns job_id; poll get_job_result for completion. PREFERRED way to get work done: hand a task to an external subagent CLI instead of doing it in the parent agent. Auto-routes by task type and live quota (agy = ${DEFAULT_MODELS.agy.model} ${DEFAULT_MODELS.agy.effort}, codex = ${DEFAULT_MODELS.codex.model} ${DEFAULT_MODELS.codex.effort}), fails over when a provider is depleted, and runs write-capable by default so the subagent edits files under work_dir without any approval prompt. For write-capable implementation/scaffolding runs, appends a completion contract, parses/strips DELEGATION_STATUS, auto-continues partial exit-0 runs up to max_continuations (default 3, total timeout_sec budget), reports completion and rounds, and marks partial/blocked exit-0 jobs as status "incomplete". On Codex (unless codex_ephemeral=true), uses Goal Mode (persistent thread, create_goal/update_goal instructions, exec resume for continuations, and up to one resume on missing status).`,
           inputSchema: toToolSchema('delegate_task', delegateTaskSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'delegate_parallel',
           description:
-            'Defaults to async=true: returns job_id; poll get_job_result for completion. Run a batch of independent tasks concurrently, spread round-robin across the external CLIs with quota-aware failover. Use for multi-component builds, per-file refactors, and fan-out research.',
+            'Defaults to async=true: returns job_id; poll get_job_result for completion. Run a batch of independent tasks concurrently, spread round-robin across the external CLIs with quota-aware failover. Use for multi-component builds, per-file refactors, and fan-out research. Write-capable implementation/scaffolding tasks apply the completion contract, auto-continue partial exit-0 runs up to max_continuations per task (total timeout_sec budget per task), report per-task completion and rounds, and mark the batch status "incomplete" when any task ends partial or blocked with exit 0. On Codex (unless codex_ephemeral=true), uses Goal Mode (persistent thread, exec resume, and up to one resume on missing status).',
           inputSchema: toToolSchema('delegate_parallel', delegateParallelSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'invoke_agy',
           description:
-            `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the Google Antigravity (AGY) CLI subagent. Defaults: ${DEFAULT_MODELS.agy.model}, effort ${DEFAULT_MODELS.agy.effort}, accept-edits mode with permission prompts skipped.${hostAgent === 'agy' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer ${ext1} / ${ext2}.` : ''}`,
+            `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the Google Antigravity (AGY) CLI subagent (raw single run: no completion contract or auto-continue). Defaults: ${DEFAULT_MODELS.agy.model}, effort ${DEFAULT_MODELS.agy.effort}, accept-edits mode with permission prompts skipped.${hostAgent === 'agy' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer ${ext1} / ${ext2}.` : ''}`,
           inputSchema: toToolSchema('invoke_agy', invokeAgySchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'invoke_codex',
           description:
-            `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the OpenAI Codex CLI subagent. Defaults: ${DEFAULT_MODELS.codex.model}, effort ${DEFAULT_MODELS.codex.effort}, workspace-write sandbox with approvals auto-handled. Handles non-ASCII Windows paths via junction aliases.${hostAgent === 'codex' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer ${ext1} / ${ext2}.` : ''}`,
+            `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the OpenAI Codex CLI subagent (raw single run: no completion contract or auto-continue). Defaults: ${DEFAULT_MODELS.codex.model}, effort ${DEFAULT_MODELS.codex.effort}, workspace-write sandbox with approvals auto-handled. Handles non-ASCII Windows paths via junction aliases.${hostAgent === 'codex' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer ${ext1} / ${ext2}.` : ''}`,
           inputSchema: toToolSchema('invoke_codex', invokeCodexSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },
         {
           name: 'invoke_claude',
           description:
-            `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the Anthropic Claude CLI subagent (${DEFAULT_MODELS.claude.model}, effort ${DEFAULT_MODELS.claude.effort}) with token-isolated context (--safe-mode) and session resume.${hostAgent === 'claude' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer invoke_agy / invoke_codex.` : ''}`,
+            `Defaults to synchronous; set async=true for long work and poll get_job_result. Directly invoke the Anthropic Claude CLI subagent (raw single run: no completion contract or auto-continue; ${DEFAULT_MODELS.claude.model}, effort ${DEFAULT_MODELS.claude.effort}) with token-isolated context (--safe-mode) and session resume.${hostAgent === 'claude' ? ` Last resort: it spends the same subscription quota as the parent agent, so prefer invoke_agy / invoke_codex.` : ''}`,
           inputSchema: toToolSchema('invoke_claude', invokeClaudeSchema),
           annotations: { readOnlyHint: false, destructiveHint: false },
         },

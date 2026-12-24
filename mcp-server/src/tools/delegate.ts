@@ -73,8 +73,7 @@ export const delegateTaskSchema = z.object({
   codex_ephemeral: z
     .boolean()
     .optional()
-    .default(true)
-    .describe('Set false to keep a persistent Codex thread, required by goal tools (create_goal/update_goal). Default true.'),
+    .describe('Optional override for Codex thread persistence. Unset (default): persistent goal mode for write-capable implementation/scaffolding runs, ephemeral otherwise. Set true for ephemeral thread with no goal instructions. Set false for persistent thread.'),
   timeout_sec: z
     .number()
     .int()
@@ -82,7 +81,14 @@ export const delegateTaskSchema = z.object({
     .max(86400)
     .optional()
     .default(0)
-    .describe('Optional execution timeout in seconds. Default 0 = no limit (wait until the subagent finishes).'),
+    .describe('Optional total execution timeout budget in seconds across all continuation rounds. Default 0 = no limit (wait until the subagent finishes).'),
+  max_continuations: z
+    .number()
+    .int()
+    .min(0)
+    .max(10)
+    .optional()
+    .describe('Maximum auto-continuation rounds when a write-capable implementation/scaffolding child exits 0 with DELEGATION_STATUS: partial (0-10; default 3 or AGENT_DELEGATION_MAX_CONTINUATIONS). For Codex goal runs, a missing status line also triggers at most one resume. 0 disables auto-continue while keeping the contract and status parsing.'),
 });
 
 export type DelegateTaskInput = z.input<typeof delegateTaskSchema>;
@@ -109,6 +115,7 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
       workDir: input.work_dir,
       signal: context.signal,
       onProgress: context.onProgress,
+      onRound: context.onRound,
       agyModel: input.agy_model,
       agyEffort: input.agy_effort,
       claudeModel: input.claude_model,
@@ -117,11 +124,13 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
       codexEffort: input.codex_effort,
       codexEphemeral: input.codex_ephemeral,
       timeoutSec: input.timeout_sec,
+      maxContinuations: input.max_continuations,
     });
 
     context.onResult?.(result);
     const textOutput = result.output || result.stdout || result.stderr;
     const logInfo = result.logPath ? `Log: ${result.logPath}\n` : '';
+    const completionInfo = `Completion: ${result.completion} (rounds: ${result.rounds})`;
     const attemptsInfo = formatAttempts(result.attempts);
 
     if (result.exitCode !== 0) {
@@ -139,7 +148,7 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
         content: [
           {
             type: 'text',
-            text: `Delegation to [${result.usedAgent}] failed (Exit ${result.exitCode}):\n${logInfo}\n${failureDetails}${attemptsInfo}`,
+            text: `Delegation to [${result.usedAgent}] failed (Exit ${result.exitCode}):\n${completionInfo}\n${logInfo}\n${failureDetails}${attemptsInfo}`,
           },
         ],
       };
@@ -150,7 +159,7 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
       content: [
         {
           type: 'text',
-          text: `[Delegated to ${result.usedAgent}] (Duration: ${Math.round(result.durationMs / 1000)}s)\n${logInfo}\n${cappedOutput}${attemptsInfo}`,
+          text: `[Delegated to ${result.usedAgent}] (Duration: ${Math.round(result.durationMs / 1000)}s, ${completionInfo})\n${logInfo}\n${cappedOutput}${attemptsInfo}`,
         },
       ],
     };
@@ -238,8 +247,7 @@ export const delegateParallelSchema = z.object({
   codex_ephemeral: z
     .boolean()
     .optional()
-    .default(true)
-    .describe('Set false to keep a persistent Codex thread, required by goal tools (create_goal/update_goal). Default true.'),
+    .describe('Optional override for Codex thread persistence. Unset (default): persistent goal mode for write-capable implementation/scaffolding runs, ephemeral otherwise. Set true for ephemeral thread with no goal instructions. Set false for persistent thread.'),
   timeout_sec: z
     .number()
     .int()
@@ -247,7 +255,14 @@ export const delegateParallelSchema = z.object({
     .max(86400)
     .optional()
     .default(0)
-    .describe('Optional execution timeout in seconds per task. Default 0 = no limit (wait until each subagent finishes).'),
+    .describe('Optional total execution timeout budget in seconds per task across continuation rounds. Default 0 = no limit (wait until each subagent finishes).'),
+  max_continuations: z
+    .number()
+    .int()
+    .min(0)
+    .max(10)
+    .optional()
+    .describe('Maximum auto-continuation rounds per task when a write-capable implementation/scaffolding child exits 0 with DELEGATION_STATUS: partial (0-10; default 3 or AGENT_DELEGATION_MAX_CONTINUATIONS). For Codex goal runs, a missing status line also triggers at most one resume. 0 disables auto-continue while keeping the contract and status parsing.'),
 });
 
 export type DelegateParallelInput = z.input<typeof delegateParallelSchema>;
@@ -275,6 +290,7 @@ export async function handleDelegateParallel(rawInput: DelegateParallelInput, co
       maxConcurrency: input.max_concurrency,
       workDir: input.work_dir,
       timeoutSec: input.timeout_sec,
+      maxContinuations: input.max_continuations,
       agyModel: input.agy_model,
       agyEffort: input.agy_effort,
       claudeModel: input.claude_model,
@@ -286,6 +302,7 @@ export async function handleDelegateParallel(rawInput: DelegateParallelInput, co
       onProgress: context.onProgress,
       onTaskStart: context.parallel?.onTaskStart,
       onTaskProgress: context.parallel?.onTaskProgress,
+      onTaskRound: context.parallel?.onTaskRound,
       onTaskFinish: context.parallel?.onTaskFinish,
     });
 

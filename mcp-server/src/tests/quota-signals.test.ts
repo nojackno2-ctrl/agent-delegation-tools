@@ -39,6 +39,7 @@ test('Codex/AGY non-zero quota exits map to Exit 10 and fail over; zero exits ar
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-quota-fake-'));
   const saved = { codex: process.env.CODEX_CLI_PATH, agy: process.env.AGY_CLI_PATH, depth: process.env.AGENT_DELEGATION_DEPTH };
   try {
+    process.env.AGENT_DELEGATION_DEPTH = '0';
     const codex = fakeCli(dir, 'codex', CODEX_LIMIT, 1);
     const agyDepleted = fakeCli(dir, 'agy-depleted', AGY_CREDITS, 3);
     assert.equal((await invokeCodex({ prompt: 'fake only', codexPath: codex, workDir: dir })).exitCode, EXIT_CODES.QUOTA_EXCEEDED);
@@ -49,7 +50,6 @@ test('Codex/AGY non-zero quota exits map to Exit 10 and fail over; zero exits ar
 
     process.env.CODEX_CLI_PATH = codex;
     process.env.AGY_CLI_PATH = makeFakeAcpCli(dir, { name: 'agy', output: 'fallback success' });
-    process.env.AGENT_DELEGATION_DEPTH = '0';
     clearExecutableCache();
     clearQuotaCache();
     const result = await delegateTask({ prompt: 'fake only', agent: 'codex', fallbackAgent: 'agy', balanceQuota: false, workDir: dir });

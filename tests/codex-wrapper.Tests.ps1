@@ -81,6 +81,16 @@ try {
         Assert-Equal $desktopCodex (Invoke-ResolverFromScript -ScriptPath $wrapper) 'The worker should prefer a complete Desktop Codex bundle.'
         Assert-Equal $desktopCodex (Invoke-ResolverFromScript -ScriptPath $statusScript) 'The status helper should prefer a complete Desktop Codex bundle.'
 
+        $standaloneBin = Join-Path $resolverProfile '.codex\packages\standalone\current\bin'
+        New-Item -ItemType Directory -Path $standaloneBin | Out-Null
+        $standaloneCodex = Join-Path $standaloneBin 'codex.exe'
+        $standaloneHost = Join-Path $standaloneBin 'codex-code-mode-host.exe'
+        New-Item -ItemType File -Path $standaloneCodex, $standaloneHost | Out-Null
+        Assert-Equal $standaloneCodex (Invoke-ResolverFromScript -ScriptPath $wrapper) 'The worker should prefer the standalone install over a Desktop bundle.'
+        Assert-Equal $standaloneCodex (Invoke-ResolverFromScript -ScriptPath $statusScript) 'The status helper should prefer the standalone install over a Desktop bundle.'
+        Remove-Item -LiteralPath $standaloneHost -Force
+        Assert-Equal $desktopCodex (Invoke-ResolverFromScript -ScriptPath $wrapper) 'An incomplete standalone install must be skipped.'
+
         Remove-Item -LiteralPath $desktopCodeModeHost -Force
         Assert-Equal $profileSandboxCodex (Invoke-ResolverFromScript -ScriptPath $wrapper) 'The worker should fall back to the USERPROFILE sandbox executable.'
         Assert-Equal $profileSandboxCodex (Invoke-ResolverFromScript -ScriptPath $statusScript) 'The status helper should fall back to the USERPROFILE sandbox executable.'

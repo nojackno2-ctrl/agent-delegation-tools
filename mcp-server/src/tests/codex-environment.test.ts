@@ -80,7 +80,7 @@ test('fallback_agent none pins the run to the primary even with quota balancing 
     process.env.AGENT_DELEGATION_DEPTH = '0';
     clearExecutableCache();
     clearQuotaCache();
-    const result = await delegateTask({ prompt: 'fake only', agent: 'codex', fallbackAgent: 'none', balanceQuota: true, workDir: dir });
+    const result = await delegateTask({ prompt: 'fake only', agent: 'codex', fallbackAgent: 'none', balanceQuota: true, codexEphemeral: true, workDir: dir });
     assert.equal(result.usedAgent, 'codex');
     assert.equal(result.output, 'pinned codex result');
     assert.deepEqual((result.attempts ?? []).map((attempt) => attempt.agent), ['codex']);

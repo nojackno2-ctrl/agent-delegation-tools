@@ -33,6 +33,18 @@ function findOnPath(executableName: string): string | null {
   return null;
 }
 
+/**
+ * Self-updating standalone install. Preferred over the Desktop bundle, which
+ * Desktop can leave behind at an old version (0.167 alpha stayed for weeks and
+ * its `codex exec` ends after one turn even while a goal is active).
+ */
+function findStandaloneCodex(): string | null {
+  if (!process.env.USERPROFILE) return null;
+  const bin = path.join(process.env.USERPROFILE, '.codex', 'packages', 'standalone', 'current', 'bin');
+  const exePath = path.join(bin, 'codex.exe');
+  return fs.existsSync(exePath) && fs.existsSync(path.join(bin, 'codex-code-mode-host.exe')) ? exePath : null;
+}
+
 export function resolveCodexExecutable(requestedPath?: string): string {
   if (requestedPath && fs.existsSync(requestedPath) && fs.statSync(requestedPath).isFile()) {
     return path.resolve(requestedPath);
@@ -47,6 +59,8 @@ export function resolveCodexExecutable(requestedPath?: string): string {
     resolved = path.resolve(process.env.CODEX_CLI_PATH);
   } else if (process.env.CODEX_HOME && fs.existsSync(path.join(process.env.CODEX_HOME, '.sandbox-bin', 'codex.exe'))) {
     resolved = path.join(process.env.CODEX_HOME, '.sandbox-bin', 'codex.exe');
+  } else if (findStandaloneCodex()) {
+    resolved = findStandaloneCodex();
   } else if (process.env.LOCALAPPDATA) {
     const binRoot = path.join(process.env.LOCALAPPDATA, 'OpenAI', 'Codex', 'bin');
     if (fs.existsSync(binRoot)) {

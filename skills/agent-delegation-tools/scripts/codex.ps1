@@ -130,7 +130,13 @@ function Resolve-CodexExecutable {
         $sandboxCodex = Join-Path $env:CODEX_HOME '.sandbox-bin\codex.exe'
         if (Test-Path -LiteralPath $sandboxCodex -PathType Leaf) { return $sandboxCodex }
     }
-    # Prefer a complete Desktop-managed bundle with the matching Code Mode host.
+    # Prefer the self-updating standalone install; Desktop can leave an old bundle behind.
+    if ($env:USERPROFILE) {
+        $standaloneBin = Join-Path $env:USERPROFILE '.codex\packages\standalone\current\bin'
+        $standaloneCodex = Join-Path $standaloneBin 'codex.exe'
+        if ((Test-Path -LiteralPath $standaloneCodex -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $standaloneBin 'codex-code-mode-host.exe') -PathType Leaf)) { return $standaloneCodex }
+    }
+    # Then a complete Desktop-managed bundle with the matching Code Mode host.
     # The user-profile sandbox copy can lag behind or omit that companion binary.
     if ($env:LOCALAPPDATA) {
         $binRoot = Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'

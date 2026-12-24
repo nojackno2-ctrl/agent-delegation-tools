@@ -172,7 +172,7 @@ describe('Job presenter (Section 1 & 6)', () => {
       assert.ok(effortIdx >= 0 && ephIdx === effortIdx + 1, `expected codex_ephemeral right after codex_effort`);
       assert.equal(
         schema.shape.codex_ephemeral.description,
-        'Set false to keep a persistent Codex thread, required by goal tools (create_goal/update_goal). Default true.'
+        'Optional override for Codex thread persistence. Unset (default): persistent goal mode for write-capable implementation/scaffolding runs, ephemeral otherwise. Set true for ephemeral thread with no goal instructions. Set false for persistent thread.'
       );
     }
   });

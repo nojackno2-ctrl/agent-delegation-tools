@@ -74,10 +74,11 @@ The `agent-delegation` MCP server applies these same defaults automatically, so 
 ## Async MCP jobs and polling
 
 - `delegate_task` and `delegate_parallel` default to `async=true` and return a `job_id` immediately. All delegation and `invoke_*` calls require `work_dir`: an absolute path to an existing directory. Parameter aliases `task`→`prompt` and `provider`→`agent` are accepted (explicit canonical names win).
-- Issue **one `get_job_result` poll per job at a time**, using `wait_sec=50` for long jobs (`wait_sec` defaults to `25` and values above `50` are clamped to `0–50`; use `0` for an immediate check). Repeat while status is `running`, until `succeeded`, `failed`, `timed_out`, `cancelled`, or `interrupted`. A returned job ID is dispatch acknowledgement, not proof of success.
-- Running responses include `elapsedSec` and (once output has been seen) `idleSec` and `lastLine`; `delegate_parallel` also reports `progress` (e.g., `"3/5 done"`), per-task status, and `queued` count—no need to read log files or sleep.
-- `get_job_status` without `job_id` lists this process's jobs; supply an ID for a compact brief without outputs. `cancel_job(job_id)` terminates the child process tree and reports a brief (exit `130`).
-- `invoke_agy`, `invoke_codex`, and `invoke_claude` default to synchronous execution (`async=false`). Set `async=true` for long work and use the same polling flow. `delegate_*` accepts `async=false` for synchronous waiting. For Codex goal tools that require a persistent thread, set `codex_ephemeral=false` (`delegate_*`) or `ephemeral=false` (`invoke_codex`).
+- Issue **one `get_job_result` poll per job at a time**, using `wait_sec=50` for long jobs (`wait_sec` defaults to `25` and values above `50` are clamped to `0–50`; use `0` for an immediate check). Repeat while status is `running` or `cancelling`, until a terminal status: `succeeded`, `incomplete` (exit `0` with final `completion` of `partial` or `blocked`), `failed`, `timed_out`, `cancelled`, or `interrupted`. A returned job ID is dispatch acknowledgement, not proof of success.
+- Running responses include `elapsedSec`, current `round`, and (once output has been seen) `idleSec` and `lastLine`; `delegate_parallel` also reports `progress` (e.g., `"3/5 done"`), per-task status (including `round` while running and `completion`/`rounds` once done), and `queued` count—no need to read log files or sleep.
+- **Completion contract, Codex goal mode & auto-continuation (MCP server only)**: For write-capable `implementation` and `scaffolding` runs, `delegate_task` and `delegate_parallel` append a completion contract requiring a final `DELEGATION_STATUS: complete|partial|blocked` line, parse and strip it (missing = `unknown`, never guessed from prose), and automatically continue `partial` exit-0 runs on the same agent up to `max_continuations` times (`0–10`, default `3` or `AGENT_DELEGATION_MAX_CONTINUATIONS`; `0` disables continuation while keeping contract/parsing). On Codex with `codex_ephemeral` unset (or `false`), Goal Mode is enabled by default: persistent thread (no `--ephemeral`), leading `create_goal`/`update_goal` instructions, ASCII junction kept alive across all rounds until cleanup at the end, `codex exec resume <session-id>` for continuations (using only allowed resume flags, process cwd, and `-c sandbox_mode`), and at most one resume on a missing status line (other providers keep `unknown` = no re-run). If the session ID is missing or resume fails before doing work (session not found, unsupported option), that round falls back to the fresh-run hand-off prompt; quota/auth/environment failures follow standard failover rules with partial-work context. Continuation stops on `complete`, `blocked`, `unknown`, unchanged remaining items, cancellation, total `timeout_sec` exhaustion, or non-zero exit. Each round writes its own log (`<runId>-r<N>-<agent>.log`). `read-only`, `analysis`, `review`, and `invoke_*` remain raw single runs with no contract, goal text, or continuation. PowerShell `delegate.ps1` does **not** inject the contract or auto-continue; it only fails over across CLIs on quota/auth/env errors.
+- `get_job_status` without `job_id` lists this process's jobs; supply an ID for a compact brief (including `completion`, `rounds`, and running `round`) without outputs. `cancel_job(job_id)` terminates the child process tree and reports a brief (exit `130`).
+- `invoke_agy`, `invoke_codex`, and `invoke_claude` default to synchronous raw single runs (`async=false`). Set `async=true` for long work and use the same polling flow. `delegate_*` accepts `async=false` for synchronous waiting. On `delegate_*`, `codex_ephemeral` is tri-state: unset = Goal Mode (persistent) for write-capable `implementation`/`scaffolding` and ephemeral otherwise; `true` = ephemeral with no goal text; `false` = persistent. On `invoke_codex`, `ephemeral` stays `true` by default (`false` keeps a persistent thread for goal tools).
 - Desktop MCP hosts enforce their own request timeout and ignore `MCP_TOOL_TIMEOUT`. Unlimited child execution (`timeout_sec=0`) cannot override the host timeout; dispatch and poll long work.
 - Finished jobs are persisted atomically to `<logsDir>/jobs/<job_id>.json` (set `AGENT_DELEGATION_LOG_DIR` to an absolute path to override) and kept on disk for **7 days**, surviving server restarts. **Running jobs do not survive restarts**: if the owning process is dead, status becomes `interrupted` so you can check the working tree and re-dispatch. Full run logs (`*.log`) are deleted automatically after **14 days**.
 - Responses are compact JSON capped at `32000` chars total. `delegate_parallel` returns a structured `tasks` array (not stringified JSON) and splits the budget fairly with tail truncation; pass `task_index` (0-based) to retrieve one task with the full budget. Repeating the same finished `(job_id, task_index)` poll within 30s returns a brief unless `refetch=true`.
@@ -88,10 +89,10 @@ The `agent-delegation` MCP server applies these same defaults automatically, so 
 1. Read `AGENTS.md` and `AI_HANDOFF.md` in the target project when present.
 2. Inspect the current branch, status, and relevant diff before delegation.
 3. Check CLI quota availability with `status.ps1` or pass `-BalanceQuota` to route to a healthy provider.
-4. Define one bounded objective, target files, constraints, and one verification command.
+4. Define one bounded objective (keep each task to **1–2 deliverables**; split larger lists into separate waves or parallel tasks), target files, constraints, and one verification command.
 5. For implementation, bug fixing, refactoring, and code changes, configure **workspace-write** mode and skip-permission flags. Use read-only mode only for pure inspection or audit tasks.
 6. Forbid Git mutations (commit, push, branch resets) unless the user explicitly authorized them.
-7. Select child model and reasoning effort based on task complexity, provider support, and quota health.
+7. Select child model and reasoning effort based on task complexity, provider support, and quota health. Use **`medium` or `high` effort for multi-file implementation** so workers finish thoroughly rather than stopping early with partial progress.
 8. Before parallel work, split the objective into independent tasks with non-overlapping `writeScope` paths.
 
 ## Resolve the installed scripts
@@ -180,7 +181,7 @@ Use `gemini-helium` (with `-Effort low|medium|high|xhigh`, `gemini-helium-high`,
     'Refactor the database repository in src/db.ts to use connection pooling.'
 ```
 
-Use `-AddDir` for extra workspaces. The wrapper gives non-ASCII paths collision-safe ASCII junctions. It resolves the executable from `-CodexPath` or `CODEX_CLI_PATH`, then an explicit `CODEX_HOME`, then the newest Desktop-managed bundle that contains both `codex.exe` and its matching `codex-code-mode-host.exe`, then `~/.codex/.sandbox-bin`, and only then PATH. This keeps host-side MCP workers from selecting an incomplete sandbox-bin copy whose tool calls fail closed. `-ApproveForMe` is optional and requires `workspace-write`; current Codex CLI makes that flag imply the workspace-write sandbox, so the wrapper deliberately omits the incompatible duplicate `--sandbox workspace-write` argument.
+Use `-AddDir` for extra workspaces. The wrapper gives non-ASCII paths collision-safe ASCII junctions. It resolves the executable from `-CodexPath` or `CODEX_CLI_PATH`, then an explicit `CODEX_HOME`, then the self-updating standalone install (`~/.codex/packages/standalone/current/bin`), then the newest Desktop-managed bundle that contains both `codex.exe` and its matching `codex-code-mode-host.exe`, then `~/.codex/.sandbox-bin`, and only then PATH. This keeps host-side MCP workers from selecting an incomplete sandbox-bin copy whose tool calls fail closed. `-ApproveForMe` is optional and requires `workspace-write`; current Codex CLI makes that flag imply the workspace-write sandbox, so the wrapper deliberately omits the incompatible duplicate `--sandbox workspace-write` argument.
 
 ### Claude CLI worker (Implementation / File Modification)
 
@@ -276,11 +277,11 @@ Exit `78` is a configuration failure, not quota exhaustion. The dispatcher does 
 
 ## Review
 
-1. Read output files as UTF-8.
+1. Read output files as UTF-8, and check job `status`, `completion` (`complete` / `partial` / `blocked` / `unknown`), and `rounds`. Exit code `0` with status `incomplete` means work remains or is blocked—never treat exit `0` alone as proof of completion.
 2. Inspect status and diff directly; never treat a worker summary as proof.
 3. Run proportionate verification yourself.
 4. Update `AI_HANDOFF.md` after material results or failed attempts.
 5. Identify child-created temporary or untracked artifacts from `git status`; remove only artifacts proven to belong to the run.
-6. Report real exit codes, timeouts, denied permissions, and unverified behavior plainly.
+6. Report real exit codes, `completion` / `rounds`, timeouts, denied permissions, and unverified behavior plainly.
 
 All entry points reject recursive external delegation through `AGENT_DELEGATION_DEPTH`. Do not bypass that guard. Quota fallback inside one task remains sequential; only `parallel.ps1` may fan out independent tasks under the parent-selected concurrency limit.

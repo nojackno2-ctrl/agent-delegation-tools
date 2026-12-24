@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as fs from 'node:fs';
 import { resolveCodexExecutable } from '../../core/executables.js';
 import { spawnProcess } from '../../core/process.js';
-import { ensureAsciiDirectory } from '../../core/junction.js';
+import { DirectoryResolution, ensureAsciiDirectory } from '../../core/junction.js';
 import { ExecutionResult, EXIT_CODES } from '../../core/types.js';
 import { isQuotaExhausted } from '../../core/quota-signals.js';
 import { DEFAULT_MODELS, DEFAULT_SANDBOX } from '../../core/defaults.js';
@@ -22,6 +22,39 @@ export interface InvokeCodexOptions {
   codexPath?: string;
   approveForMe?: boolean;
   ephemeral?: boolean;
+  /** Resume an existing Codex session thread using `codex exec resume <id>`. */
+  resumeSessionId?: string;
+  /** Pre-resolved ASCII directory owned by the caller (kept alive across rounds). */
+  directoryResolution?: DirectoryResolution;
+}
+
+const SESSION_ID_RE = /^\s*session id:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*$/im;
+const RESUME_PREWORK_FAILURE_RE =
+  /(?:(?:no rollout found|could not find)\b.{0,40}\b(?:thread|session|conversation)|(?:session|thread|conversation)(?:\s+id)?\b.{0,40}\b(?:not found|does not exist|missing|no such|unknown|invalid)|(?:unexpected|unknown|unrecognized|unsupported|invalid)\s+(?:argument|option|flag))/i;
+
+export function parseCodexSessionId(stderr: string): string | undefined {
+  if (!stderr) return undefined;
+  const match = stderr.match(SESSION_ID_RE);
+  return match ? match[1] : undefined;
+}
+
+/**
+ * True when a `codex exec resume` call failed before doing any work (for example,
+ * session not found or unsupported option), rather than a quota/auth/environment error
+ * or a failure after commands ran.
+ */
+export function isCodexResumePreWorkFailure(result: ExecutionResult): boolean {
+  if (result.exitCode === EXIT_CODES.SUCCESS || result.cancelled || result.timedOut) return false;
+  if (
+    [EXIT_CODES.QUOTA_EXCEEDED, EXIT_CODES.CONFIG_AUTH_ERROR, EXIT_CODES.ENVIRONMENT_FAILURE].includes(
+      result.exitCode as 10 | 78 | 79
+    )
+  ) {
+    return false;
+  }
+  const combined = `${result.stderr || ''}\n${result.output || ''}`;
+  if (/^\s*succeeded in \d+ms:/im.test(`${result.stdout || ''}\n${combined}`)) return false;
+  return RESUME_PREWORK_FAILURE_RE.test(combined);
 }
 
 const ENVIRONMENT_SIGNATURE = 'helper_unknown_error|setup refresh had errors|Failed to create unified exec process|windows sandbox failed';
@@ -97,15 +130,18 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
   const effectiveModel = options.model || DEFAULT_MODELS.codex.model;
   const effectiveEffort = options.effort || DEFAULT_MODELS.codex.effort;
 
-  // Resolve ASCII directory via Junction if path contains non-ASCII characters
-  const dirResolutions = [ensureAsciiDirectory(targetDir)];
-  const dirResolution = dirResolutions[0];
+  // Resolve ASCII directory via Junction if path contains non-ASCII characters.
+  // When caller supplies directoryResolution, caller owns its lifecycle across rounds.
+  const ownDirResolution = !options.directoryResolution;
+  const dirResolution = options.directoryResolution ?? ensureAsciiDirectory(targetDir);
+  const dirResolutions: DirectoryResolution[] = ownDirResolution ? [dirResolution] : [];
 
   const tempOutFile =
     options.outFile ||
     path.join(os.tmpdir(), `mcp-codex-out-${Date.now()}-${Math.random().toString(36).substring(2, 8)}.txt`);
 
-  const useAutomaticApproval = options.approveForMe !== false && sandbox === 'workspace-write';
+  const isResume = Boolean(options.resumeSessionId);
+  const useAutomaticApproval = !isResume && options.approveForMe !== false && sandbox === 'workspace-write';
   const controller = new AbortController();
   const abortFromUser = () => controller.abort();
   options.signal?.addEventListener('abort', abortFromUser, { once: true });
@@ -114,33 +150,53 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
   const stallSeconds = Number.isFinite(configuredStall) && configuredStall >= 0 ? configuredStall : 90;
   let stalled = false;
   const detector = new NetworkStallDetector(stallSeconds, () => { stalled = true; controller.abort(); });
-  const args: string[] = [
-    'exec',
-    '--cd',
-    dirResolution.effectivePath,
-    '--color',
-    'never',
-    '--skip-git-repo-check',
-    '--output-last-message',
-    tempOutFile,
-    '-m',
-    effectiveModel,
-    '-c',
-    `model_reasoning_effort="${effectiveEffort}"`,
-  ];
+
+  // `codex exec resume` only accepts a subset of flags (no --cd, --sandbox,
+  // --approve-for-me, --add-dir, or --color). It relies on process cwd and -c sandbox_mode.
+  const args: string[] = isResume
+    ? [
+        'exec',
+        'resume',
+        options.resumeSessionId!,
+        '--skip-git-repo-check',
+        '-m',
+        effectiveModel,
+        '-c',
+        `model_reasoning_effort="${effectiveEffort}"`,
+        '-c',
+        `sandbox_mode="${sandbox}"`,
+        '-o',
+        tempOutFile,
+      ]
+    : [
+        'exec',
+        '--cd',
+        dirResolution.effectivePath,
+        '--color',
+        'never',
+        '--skip-git-repo-check',
+        '--output-last-message',
+        tempOutFile,
+        '-m',
+        effectiveModel,
+        '-c',
+        `model_reasoning_effort="${effectiveEffort}"`,
+      ];
   if (options.ephemeral !== false) args.push('--ephemeral');
 
   // Current Codex CLI makes --approve-for-me imply workspace-write and rejects
   // combining it with an explicit --sandbox value. Read-only and explicitly
   // approval-disabled runs keep the direct sandbox flag.
-  if (useAutomaticApproval) {
-    args.push('--approve-for-me');
-  } else {
-    args.push('--sandbox', sandbox);
+  if (!isResume) {
+    if (useAutomaticApproval) {
+      args.push('--approve-for-me');
+    } else {
+      args.push('--sandbox', sandbox);
+    }
   }
 
   try {
-    if (options.addDirs) {
+    if (!isResume && options.addDirs) {
       for (const d of options.addDirs) {
         if (d) {
           const asciiAddDir = ensureAsciiDirectory(d);
@@ -150,7 +206,7 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
       }
     }
 
-    // Pass prompt to exec
+    // Pass prompt to exec / exec resume
     args.push(options.prompt);
 
     // 0/undefined = no limit: long-running subagents are left to finish.
@@ -165,6 +221,9 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
       onStdout: text => { detector.write('stdout', text); options.onProgress?.('codex', text); },
       onStderr: text => { detector.write('stderr', text); options.onProgress?.('codex', text); },
     });
+
+    const sessionId = parseCodexSessionId(result.stderr);
+    const sessionField = sessionId ? { sessionId } : {};
 
     let output = '';
     if (fs.existsSync(tempOutFile)) {
@@ -181,20 +240,21 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
 
     if (stalled && result.cancelled && !options.signal?.aborted && !result.timedOut) {
       const { cancelled: _cancelled, timedOut: _timedOut, ...rest } = result;
-      return { ...rest, exitCode: EXIT_CODES.ENVIRONMENT_FAILURE, output: output.trim(), stderr: `Codex could not reach its API endpoint for at least ${stallSeconds}s (Exit 79). Check the network and openai_base_url in ~/.codex/config.toml.\n${result.stderr}` };
+      return { ...rest, ...sessionField, exitCode: EXIT_CODES.ENVIRONMENT_FAILURE, output: output.trim(), stderr: `Codex could not reach its API endpoint for at least ${stallSeconds}s (Exit 79). Check the network and openai_base_url in ~/.codex/config.toml.\n${result.stderr}` };
     }
 
     // Codex can exit zero after its execution environment failed to start.
     if (!result.cancelled && !result.timedOut && isCodexEnvironmentFailure(result.stdout + '\n' + result.stderr + '\n' + output)) {
-      return { ...result, exitCode: EXIT_CODES.ENVIRONMENT_FAILURE, output: output.trim() };
+      return { ...result, ...sessionField, exitCode: EXIT_CODES.ENVIRONMENT_FAILURE, output: output.trim() };
     }
 
-    if (result.cancelled || result.timedOut) return { ...result, output: output.trim() };
+    if (result.cancelled || result.timedOut) return { ...result, ...sessionField, output: output.trim() };
 
     // Usage-limit exits must map to Exit 10 so the dispatcher marks Codex depleted and fails over.
     if (result.exitCode !== 0 && isQuotaExhausted(result.stdout + '\n' + result.stderr + '\n' + output)) {
       return {
         ...result,
+        ...sessionField,
         exitCode: EXIT_CODES.QUOTA_EXCEEDED,
         output: output.trim(),
         stderr: `Codex usage limit reached (Exit 10):\n${result.stderr || output}`,
@@ -205,6 +265,7 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
     if (/login|sign in|auth required|not authenticated/i.test(result.stderr + output) && result.exitCode !== 0) {
       return {
         ...result,
+        ...sessionField,
         exitCode: EXIT_CODES.CONFIG_AUTH_ERROR,
         output: output.trim(),
         stderr: `Codex authentication required (Exit 78):\n${result.stderr || output}`,
@@ -213,6 +274,7 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
 
     return {
       ...result,
+      ...sessionField,
       output: output.trim(),
     };
   } finally {

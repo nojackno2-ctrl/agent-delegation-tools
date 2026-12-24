@@ -8,7 +8,7 @@ export const RUN_LOG_RETENTION_MS = 14 * 86400000;
 
 const PRUNE_INTERVAL_MS = 3600000;
 // 只認得 writeRunLog 產生的檔名；log 資料夾可由使用者指定，不可誤刪其他檔案。
-const RUN_LOG_NAME = /^[a-f0-9]{8}(-task-\d+)?-(agy|codex|claude)\.log$/;
+const RUN_LOG_NAME = /^[a-f0-9]{8}(-task-\d+)?(-r\d+)?-(agy|codex|claude)\.log$/;
 let lastPrune = 0;
 
 export function getLogsDir(): string {

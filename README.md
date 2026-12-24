@@ -175,8 +175,9 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
   - `fallback_agent` (enum, 可選): 指定備用後端 (`"codex"` | `"claude"` | `"agy"` | `"none"`)。`"none"` 會把工作固定在主要後端：不做額度轉移、也不失敗轉移
   - `work_dir` (string, 必填): 絕對路徑，必須是既存目錄
   - `async` (boolean, 可選): 預設 `true`，立即傳回 `job_id`；`false` 同步等待
-  - `timeout_sec` (number, 可選): 預設 `0` 不限執行時間；正值設定子代理逾時
-  - `codex_ephemeral` (boolean, 可選): 預設 `true`；設為 `false` 時移除 `--ephemeral`（Codex goal tools 如 `create_goal`/`update_goal` 需要 persistent thread）
+  - `timeout_sec` (number, 可選): 預設 `0` 不限執行時間；正值設定跨越所有續跑輪次的總逾時預算
+  - `max_continuations` (integer `0–10`, 可選): 預設 `3`（可用環境變數 `AGENT_DELEGATION_MAX_CONTINUATIONS` 覆寫）。寫入模式的 `implementation`／`scaffolding` 任務會附加完成合約，解析並移除尾端 `DELEGATION_STATUS: complete|partial|blocked`；若退出碼 `0` 且為 `partial`，會以同一代理自動續跑（遇 `complete`／`blocked`／`unknown`、無進展、取消、非零退出或達上限即停止）。Codex 在目標模式下若缺少狀態行，也會額外以 `exec resume` 最多續跑 **1 次**詢問檢查目標與狀態。設為 `0` 可停用續跑但保留合約與狀態解析（與目標模式提示）。
+  - `codex_ephemeral` (boolean, 可選，三態): **未設定（預設）**時，寫入模式的 `implementation`／`scaffolding` Codex 任務啟用 **Goal Mode**（持久執行緒、`create_goal`／`update_goal` 指示、`codex exec resume <session-id>` 續跑並維持同一 ASCII junction cwd，其餘任務維持 ephemeral）；顯式設為 `true` 恢復舊版 ephemeral 行為且不加目標提示；顯式設為 `false` 使用持久執行緒（`read-only`／`analysis`／`review` 仍不加目標提示或合約）。**注意**：持久執行緒會留在你的 Codex 歷史紀錄中，本工具不會自動刪除任何執行緒。
   - `agy_model` / `codex_model` / `claude_model`: 模型覆寫參數
   - `agy_effort`: Antigravity 思考強度 (`"low"` | `"medium"` | `"high"`)
   - 亦相容別名 `task`→`prompt`、`provider`→`agent`（顯式正式名稱優先）。
@@ -190,7 +191,9 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
   - `max_concurrency` (number, 可選): 最大並行工作進程數（預設 4，上限 16）
   - `work_dir` (string, 必填): 絕對路徑，必須是既存目錄
   - `async` (boolean, 可選): 預設 `true`，傳回整批工作的 `job_id`
-  - `codex_ephemeral` (boolean, 可選): 預設 `true`；`false` 移除 `--ephemeral`
+  - `timeout_sec` (number, 可選): 預設 `0` 不限執行時間；正值為每個任務跨越續跑輪次的總逾時預算
+  - `max_continuations` (integer `0–10`, 可選): 預設 `3`（或 `AGENT_DELEGATION_MAX_CONTINUATIONS`），每個任務獨立計算；結果的每個 `tasks[]` 皆附 `completion` 與 `rounds`
+  - `codex_ephemeral` (boolean, 可選，三態): 未設定時寫入模式 `implementation`／`scaffolding` Codex 任務啟用 Goal Mode（持久執行緒＋`exec resume` 續跑），其餘任務 ephemeral；`true` 為 ephemeral 且無目標提示；`false` 為持久執行緒。持久執行緒會累積在 Codex 歷史紀錄中，不會自動刪除。
   - 亦相容別名 `provider`→`agent`（顯式正式名稱優先）。
 
 ### 4. `invoke_agy`（直接呼叫 Antigravity CLI）
@@ -199,7 +202,7 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 ### 5. `invoke_codex`（直接呼叫 OpenAI Codex CLI）
 - **參數**：`prompt`（別名 `task`）, `sandbox` (`"read-only"` | `"workspace-write"` | `"danger-full-access"`), `model`, `effort`, `ephemeral` (預設 `true`；`false` 移除 `--ephemeral` 以支援 goal tools), `work_dir`（必填、絕對且既存目錄）, `timeout_sec`, `async`（預設 `false`）
 - 寫入模式使用 `--approve-for-me` 自動審核；目前 Codex CLI 由此旗標隱含 `workspace-write`，wrapper 不會再同傳互斥的 `--sandbox workspace-write`。唯讀模式仍顯式傳 `--sandbox read-only`。
-- 主機側 resolver 優先選擇同時包含 `codex.exe` 與匹配 `codex-code-mode-host.exe` 的 Desktop bundle；缺少 companion 的 `~\.codex\.sandbox-bin` 只作 fallback，避免工具呼叫 fail closed 後模型仍誤報完成。
+- 主機側 resolver 優先選擇會自動更新的獨立安裝版（`~\.codex\packages\standalone\current\bin`），其次是同時包含 `codex.exe` 與匹配 `codex-code-mode-host.exe` 的 Desktop bundle；缺少 companion 的 `~\.codex\.sandbox-bin` 只作 fallback，避免工具呼叫 fail closed 後模型仍誤報完成。
 - **網路卡死快速失敗**：若 Codex 尚未開始工作，且 `ERROR: Reconnecting... waiting for network` 持續重複出現滿 90 秒，會終止行程樹並回傳退出碼 `79` 以便 `delegate_task` 切換備援（可用環境變數 `AGENT_DELEGATION_NETWORK_STALL_SEC` 覆寫，`0` 停用）。
 
 ### 6. `invoke_claude`（直接呼叫 Anthropic Claude Code CLI）
@@ -231,9 +234,10 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 Desktop MCP 主機有自己的請求逾時限制，會忽略 `MCP_TOOL_TIMEOUT`；子代理的 `timeout_sec=0` 也無法取消主機限制。因此長任務應採「派工 → 輪詢」：
 
 1. 呼叫 `delegate_task` 或 `delegate_parallel`，預設 `async=true`，立即取得 `job_id`。所有派工與 `invoke_*` 呼叫都必須傳入絕對且既存目錄的 `work_dir`。
-2. 每個工作同一時間只發一次 `get_job_result` 輪詢，長任務建議 `get_job_result({"job_id":"<JOB_ID>","wait_sec":50})`（`wait_sec` 超過 50 會 clamp 到 50）。執行中回應會包含 `elapsedSec` 與（有輸出時）`idleSec`、`lastLine`，`delegate_parallel` 另含 `progress`（如 `"3/5 done"`）與逐任務狀態／`queued` 數量，不需另外讀 log 或 sleep。直到狀態為 `succeeded`、`failed`、`timed_out`、`cancelled` 或 `interrupted`（伺服器於執行中停止，請先檢查 worktree）。收到 ID 只代表已派工，不能當成成功。
-3. 用 `get_job_status` 列出本行程的工作或查摘要；需要停止時呼叫 `cancel_job`，它會終止子行程樹並回傳精簡摘要。
-4. 回應採用精簡 JSON（無縮排），總長度預算為 `32000` 字元：單一任務只於失敗或多次嘗試時附精簡 `attempts`（無重複 `outputTail`）；`delegate_parallel` 直接回傳結構化 `tasks` 陣列（不再包一層字串化 JSON），超額時公平分配預算並保留尾端，可搭配 `task_index` 單獨讀取某個任務。寫入模式下若前次嘗試超過 20 秒後才容錯切換，`delegate_task` 會自動加上 hand-off 提示，要求下一個代理先檢查 `git status` / `git diff`。
+2. 每個工作同一時間只發一次 `get_job_result` 輪詢，長任務建議 `get_job_result({"job_id":"<JOB_ID>","wait_sec":50})`（`wait_sec` 超過 50 會 clamp 到 50）。執行中回應會包含 `elapsedSec`、`round` 與（有輸出時）`idleSec`、`lastLine`，`delegate_parallel` 另含 `progress`（如 `"3/5 done"`）與逐任務狀態／`queued` 數量，不需另外讀 log 或 sleep。直到狀態為 `succeeded`、`incomplete`（退出碼 `0` 但最終 `completion` 為 `partial` 或 `blocked`）、`failed`、`timed_out`、`cancelled` 或 `interrupted`（伺服器於執行中停止，請先檢查 worktree）。收到 ID 只代表已派工，不能當成成功。
+3. **完成合約、Codex 目標模式與自動續跑（僅 MCP Server）**：對寫入模式的 `implementation`／`scaffolding` 任務，`delegate_task` 與 `delegate_parallel` 會附加完成合約並要求以 `DELEGATION_STATUS: complete|partial|blocked` 結尾（解析後從回傳輸出移除；非 Codex 目標模式時缺少標記為 `unknown`，不猜測也不續跑）。`partial`（退出碼 `0`）會自動以同一代理續跑（預設最多 3 次續跑、`AGENT_DELEGATION_MAX_CONTINUATIONS` 可改、每一輪各自寫獨立 log 檔 `<runId>-r<N>-<agent>.log`）。Codex 執行這些任務且 `codex_ephemeral` 未設定（或 `false`）時預設啟用 **Goal Mode**：開啟持久執行緒、在提示開頭加入 `create_goal`／`update_goal` 指示、保留 ASCII junction 至所有輪次結束才清理，續跑時以 `codex exec resume <session-id>` 接續同一執行緒（僅使用 `resume` 支援的參數與 `-c sandbox_mode`）；若缺少狀態行則額外最多續跑 **1 次**；若無 session id 或 `resume` 在做事前記錯誤退出（如 session not found / unsupported option），該輪退回新執行的 hand-off 提示。無進展（剩餘項目不變）、`blocked`、`unknown`、取消、總 `timeout_sec` 用盡或非零退出即停止（額度／認證／環境失敗仍會帶上部分成果上下文轉移）。`read-only`、`analysis`、`review` 與 `invoke_*` 不加合約／目標提示也不續跑（`invoke_codex` 維持預設 `ephemeral=true`）。持久執行緒會保留在 Codex 歷史紀錄中，不會自動刪除。PowerShell `delegate.ps1` 不做完成合約與自動續跑（僅做跨 CLI 容錯切換）。
+4. 用 `get_job_status` 列出本行程的工作或查摘要；需要停止時呼叫 `cancel_job`，它會終止子行程樹並回傳精簡摘要。
+5. 回應採用精簡 JSON（無縮排），總長度預算為 `32000` 字元：單一任務只於失敗或多次嘗試時附精簡 `attempts`（無重複 `outputTail`）；`delegate_parallel` 直接回傳結構化 `tasks` 陣列（不再包一層字串化 JSON），超額時公平分配預算並保留尾端，可搭配 `task_index` 單獨讀取某個任務。寫入模式下若前次嘗試超過 20 秒後（或已有 `partial` 進度後）才容錯切換，`delegate_task` 會自動加上 hand-off 提示，要求下一個代理先檢查 `git status` / `git diff`。
 
 `invoke_agy`、`invoke_codex`、`invoke_claude` 預設同步（`async=false`），長任務請明確傳 `async=true`，再使用同一套輪詢流程。`delegate_*` 也可傳 `async=false` 同步等待，但仍受主機請求逾時限制。工作結果以原子寫入保存於 `<logsDir>/jobs/<job_id>.json`（`AGENT_DELEGATION_LOG_DIR` 可指定絕對路徑，預設為系統 tmp 下的 log 目錄），在磁碟上保留 **7 天**，可跨伺服器重啟查詢；**執行中的工作不會跨重啟保留**（若原擁有行程已結束，狀態會標記為 `interrupted`）。同資料夾的完整執行 log（`*.log`）保留 **14 天**，寫入新 log 時自動清除過期檔案（每小時最多一次），只刪本工具產生的檔名。
 

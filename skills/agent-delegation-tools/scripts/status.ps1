@@ -91,6 +91,12 @@ function Resolve-CodexExecutable {
         $sandboxCodex = Join-Path $env:CODEX_HOME '.sandbox-bin\codex.exe'
         if (Test-Path -LiteralPath $sandboxCodex -PathType Leaf) { return $sandboxCodex }
     }
+    # Prefer the self-updating standalone install; Desktop can leave an old bundle behind.
+    if ($env:USERPROFILE) {
+        $standaloneBin = Join-Path $env:USERPROFILE '.codex\packages\standalone\current\bin'
+        $standaloneCodex = Join-Path $standaloneBin 'codex.exe'
+        if ((Test-Path -LiteralPath $standaloneCodex -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $standaloneBin 'codex-code-mode-host.exe') -PathType Leaf)) { return $standaloneCodex }
+    }
     if ($env:LOCALAPPDATA) {
         $binRoot = Join-Path $env:LOCALAPPDATA 'OpenAI\Codex\bin'
         $desktopCodex = Get-ChildItem -LiteralPath $binRoot -Recurse -Filter 'codex.exe' -File -ErrorAction SilentlyContinue |

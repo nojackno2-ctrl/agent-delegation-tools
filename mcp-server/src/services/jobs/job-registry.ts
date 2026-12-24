@@ -1,15 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import { EXIT_CODES, DelegationAttempt } from '../../core/types.js';
+import { EXIT_CODES, DelegationAttempt, CompletionStatus } from '../../core/types.js';
 import type { ParallelTaskResult } from '../dispatcher/parallel-service.js';
 import { appendTail, extractLastLine } from '../../core/text.js';
 import { JobStore } from './job-store.js';
 
-export type JobStatus = 'running' | 'cancelling' | 'succeeded' | 'failed' | 'cancelled' | 'timed_out' | 'interrupted';
+export type JobStatus = 'running' | 'cancelling' | 'succeeded' | 'incomplete' | 'failed' | 'cancelled' | 'timed_out' | 'interrupted';
 
 export interface ParallelTaskSnapshot {
   index: number;
   usedAgent: string;
   exitCode: number;
+  completion?: CompletionStatus;
+  rounds?: number;
 }
 
 export interface ParallelRunningTaskSnapshot {
@@ -18,12 +20,15 @@ export interface ParallelRunningTaskSnapshot {
   elapsedSec: number;
   idleSec?: number;
   lastLine?: string;
+  round?: number;
 }
 
 export interface ParallelProgressCallbacks {
   setTotal: (total: number) => void;
   onTaskStart: (index: number, agent: string) => void;
   onTaskProgress: (index: number, agent: string, text?: string) => void;
+  onTaskRound?: (index: number, round: number, agent: string) => void;
+  onRound?: (round: number, agent: string) => void;
   onTaskFinish: (result: ParallelTaskResult) => void;
 }
 
@@ -34,6 +39,8 @@ export interface JobOutcome {
   attempts?: DelegationAttempt[];
   logPath?: string;
   tasks?: ParallelTaskResult[];
+  completion?: CompletionStatus;
+  rounds?: number;
 }
 
 export interface JobSnapshot {
@@ -52,6 +59,9 @@ export interface JobSnapshot {
   elapsedSec?: number;
   idleSec?: number;
   lastLine?: string;
+  round?: number;
+  rounds?: number;
+  completion?: CompletionStatus;
   tasks?: ParallelTaskResult[];
   totalTasks?: number;
   progress?: string;
@@ -66,6 +76,7 @@ interface RunningTaskState {
   startedAt: number;
   lastOutputAt?: number;
   tail: string;
+  round?: number;
 }
 
 interface Job {
@@ -145,6 +156,18 @@ export class JobRegistry {
           }
         }
       },
+      onTaskRound: (index: number, round: number, agent: string) => {
+        if (!job.snapshot.usedAgents.includes(agent)) job.snapshot.usedAgents.push(agent);
+        const existing = job.runningTasks.get(index);
+        if (existing) {
+          existing.agent = agent;
+          existing.round = round;
+        }
+      },
+      onRound: (round: number, agent: string) => {
+        job.snapshot.round = round;
+        if (!job.snapshot.usedAgents.includes(agent)) job.snapshot.usedAgents.push(agent);
+      },
       onTaskFinish: (result: ParallelTaskResult) => {
         job.runningTasks.delete(result.index);
         job.completedTasks.set(result.index, result);
@@ -163,10 +186,17 @@ export class JobRegistry {
         attempts: outcome.attempts,
         logPath: outcome.logPath,
         tasks: outcome.tasks,
+        completion: outcome.completion,
+        rounds: outcome.rounds,
       });
+      delete job.snapshot.round;
       if (outcome.usedAgents) job.snapshot.usedAgents = [...new Set([...job.snapshot.usedAgents, ...outcome.usedAgents])];
+      const finalCompletion = outcome.completion;
       job.snapshot.status = job.controller.signal.aborted || outcome.exitCode === EXIT_CODES.CANCELLED ? 'cancelled'
-        : outcome.exitCode === EXIT_CODES.TIMEOUT ? 'timed_out' : outcome.exitCode === 0 ? 'succeeded' : 'failed';
+        : outcome.exitCode === EXIT_CODES.TIMEOUT ? 'timed_out'
+        : outcome.exitCode === 0
+          ? (finalCompletion === 'partial' || finalCompletion === 'blocked' ? 'incomplete' : 'succeeded')
+          : 'failed';
     }, error => {
       job.snapshot.status = job.controller.signal.aborted ? 'cancelled' : 'failed';
       job.snapshot.exitCode = job.controller.signal.aborted ? EXIT_CODES.CANCELLED : EXIT_CODES.GENERIC_FAILURE;
@@ -207,6 +237,7 @@ export class JobRegistry {
             index: r.index,
             agent: r.agent,
             elapsedSec: Math.floor((now - r.startedAt) / 1000),
+            ...(r.round !== undefined ? { round: r.round } : {}),
             ...(r.lastOutputAt !== undefined
               ? { idleSec: Math.floor((now - r.lastOutputAt) / 1000), lastLine: extractLastLine(r.tail, 80) }
               : {}),

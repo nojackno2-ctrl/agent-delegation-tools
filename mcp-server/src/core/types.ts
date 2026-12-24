@@ -4,6 +4,7 @@ export type FallbackAgent = AgentName | 'none';
 
 export type TaskType = 'analysis' | 'implementation' | 'review' | 'scaffolding';
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
+export type CompletionStatus = 'complete' | 'partial' | 'blocked' | 'unknown';
 
 export type AvailabilityStatus = 'available' | 'depleted' | 'unavailable' | 'logged_out';
 
@@ -30,6 +31,8 @@ export interface DelegationAttempt {
   durationMs: number;
   /** Last ~1500 chars of stderr (or stdout when stderr is empty), on success or failure. */
   outputTail: string;
+  round?: number;
+  completion?: CompletionStatus;
 }
 
 export interface ExecutionResult {
@@ -41,7 +44,10 @@ export interface ExecutionResult {
   timedOut?: boolean;
   cancelled?: boolean;
   logPath?: string;
+  sessionId?: string;
   attempts?: DelegationAttempt[];
+  completion?: CompletionStatus;
+  rounds?: number;
 }
 
 export const EXIT_CODES = {

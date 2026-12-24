@@ -1,4 +1,4 @@
-import type { DelegationAttempt } from '../core/types.js';
+import type { CompletionStatus, DelegationAttempt } from '../core/types.js';
 import { sliceTailSafe } from '../core/text.js';
 import type { JobSnapshot, ParallelRunningTaskSnapshot, ParallelTaskSnapshot } from '../services/jobs/job-registry.js';
 import type { ParallelTaskResult } from '../services/dispatcher/parallel-service.js';
@@ -10,6 +10,8 @@ export interface SlimAttempt {
   exitCode: number;
   durationSec: number;
   outputTail?: string;
+  round?: number;
+  completion?: CompletionStatus;
 }
 
 export interface PresentedParallelTask {
@@ -22,10 +24,23 @@ export interface PresentedParallelTask {
   logPath?: string;
   truncated?: boolean;
   attempts?: SlimAttempt[];
+  completion?: CompletionStatus;
+  rounds?: number;
 }
 
 function durationSec(durationMs: number): number {
   return Math.round(durationMs / 1000);
+}
+
+function formatAttemptSlim(a: DelegationAttempt): SlimAttempt {
+  const entry: SlimAttempt = {
+    agent: a.agent,
+    exitCode: a.exitCode,
+    durationSec: durationSec(a.durationMs),
+  };
+  if (a.round !== undefined) entry.round = a.round;
+  if (a.completion !== undefined) entry.completion = a.completion;
+  return entry;
 }
 
 /** Slim attempts for single/status responses (no outputTail). */
@@ -33,11 +48,7 @@ export function slimAttempts(attempts?: DelegationAttempt[]): SlimAttempt[] | un
   if (!attempts || attempts.length === 0) return undefined;
   const hasFailure = attempts.some(a => a.exitCode !== 0);
   if (attempts.length <= 1 && !hasFailure) return undefined;
-  return attempts.map(a => ({
-    agent: a.agent,
-    exitCode: a.exitCode,
-    durationSec: durationSec(a.durationMs),
-  }));
+  return attempts.map(formatAttemptSlim);
 }
 
 /** Slim attempts for a parallel task: only when a failure occurred; outputTail (<=400) only on non-last failed attempts. */
@@ -45,11 +56,7 @@ export function slimTaskAttempts(attempts?: DelegationAttempt[]): SlimAttempt[] 
   if (!attempts || attempts.length === 0) return undefined;
   if (!attempts.some(a => a.exitCode !== 0)) return undefined;
   return attempts.map((a, i) => {
-    const entry: SlimAttempt = {
-      agent: a.agent,
-      exitCode: a.exitCode,
-      durationSec: durationSec(a.durationMs),
-    };
+    const entry = formatAttemptSlim(a);
     const isFollowedByAnother = i < attempts.length - 1;
     if (a.exitCode !== 0 && isFollowedByAnother && a.outputTail) {
       entry.outputTail = sliceTailSafe(a.outputTail.trim(), 400);
@@ -107,6 +114,8 @@ function formatTaskBase(task: ParallelTaskResult): PresentedParallelTask {
     durationSec: durationSec(task.durationMs),
     output: task.output ?? '',
   };
+  if (task.completion !== undefined) entry.completion = task.completion;
+  if (task.rounds !== undefined) entry.rounds = task.rounds;
   if (task.logPath) entry.logPath = task.logPath;
   const attempts = slimTaskAttempts(task.attempts);
   if (attempts) entry.attempts = attempts;
@@ -128,6 +137,9 @@ function buildEnvelope<T extends Record<string, unknown>>(job: JobSnapshot, extr
   if (job.finishedAt) env.finishedAt = job.finishedAt;
   env.usedAgents = job.usedAgents;
   if (job.exitCode !== undefined) env.exitCode = job.exitCode;
+  if (job.completion !== undefined) env.completion = job.completion;
+  if (job.rounds !== undefined) env.rounds = job.rounds;
+  if (running && job.round !== undefined) env.round = job.round;
   if (job.logPath) env.logPath = job.logPath;
   if (job.note) env.note = job.note;
   if (running && job.elapsedSec !== undefined) env.elapsedSec = job.elapsedSec;
@@ -180,7 +192,13 @@ export function presentJobStatus(job: JobSnapshot): Record<string, unknown> {
     const tasks: Array<ParallelTaskSnapshot | ParallelRunningTaskSnapshot> = [];
     if (job.completedTasks) {
       for (const t of job.completedTasks) {
-        tasks.push({ index: t.index, usedAgent: t.usedAgent, exitCode: t.exitCode });
+        tasks.push({
+          index: t.index,
+          usedAgent: t.usedAgent,
+          exitCode: t.exitCode,
+          ...(t.completion !== undefined ? { completion: t.completion } : {}),
+          ...(t.rounds !== undefined ? { rounds: t.rounds } : {}),
+        });
       }
     }
     if (job.runningTasks) {
@@ -205,6 +223,9 @@ export function presentJobListItem(job: JobSnapshot): Record<string, unknown> {
   };
   if (job.finishedAt) item.finishedAt = job.finishedAt;
   if (job.exitCode !== undefined) item.exitCode = job.exitCode;
+  if (job.completion !== undefined) item.completion = job.completion;
+  if (job.rounds !== undefined) item.rounds = job.rounds;
+  if (isRunningStatus(job.status) && job.round !== undefined) item.round = job.round;
   if (isRunningStatus(job.status) && job.elapsedSec !== undefined) item.elapsedSec = job.elapsedSec;
   return item;
 }

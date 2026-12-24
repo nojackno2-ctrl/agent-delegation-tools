@@ -90,6 +90,8 @@ describe('Delegation defaults policy', () => {
     it('should normalize Gemini 4 Argon and Gemini 3.8 Flash aliases in invokeAgy', async () => {
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-norm-test-'));
       const agyCmd = makeFakeAcpCli(tempDir, { echoState: true });
+      const savedDepth = process.env.AGENT_DELEGATION_DEPTH;
+      process.env.AGENT_DELEGATION_DEPTH = '0';
 
       try {
         const res1 = await invokeAgy({
@@ -280,6 +282,8 @@ describe('Delegation defaults policy', () => {
         assert.equal(hydroNo4.exitCode, 0);
         assert.equal(JSON.parse(hydroNo4.stdout).modelId, 'gemini-4-hydrogen-low');
       } finally {
+        if (savedDepth === undefined) delete process.env.AGENT_DELEGATION_DEPTH;
+        else process.env.AGENT_DELEGATION_DEPTH = savedDepth;
         fs.rmSync(tempDir, { recursive: true, force: true });
       }
     });

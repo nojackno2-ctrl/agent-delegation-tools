@@ -1,4 +1,4 @@
-import { AgentName, TargetAgent, FallbackAgent, TaskType, SandboxMode, EXIT_CODES, DelegationAttempt } from '../../core/types.js';
+import { AgentName, TargetAgent, FallbackAgent, TaskType, SandboxMode, CompletionStatus, EXIT_CODES, DelegationAttempt } from '../../core/types.js';
 import { delegateTask } from './delegate-service.js';
 import { getExternalAgents } from '../../core/defaults.js';
 import { capOutputTail, generateRunId } from '../../core/logging.js';
@@ -13,6 +13,7 @@ export interface ParallelTaskOptions {
   maxConcurrency?: number;
   workDir?: string;
   timeoutSec?: number;
+  maxContinuations?: number;
   agyModel?: string;
   agyEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   claudeModel?: string;
@@ -24,6 +25,7 @@ export interface ParallelTaskOptions {
   onProgress?: (agent: string, text?: string) => void;
   onTaskStart?: (index: number, agent: string) => void;
   onTaskProgress?: (index: number, agent: string, text?: string) => void;
+  onTaskRound?: (index: number, round: number, agent: string) => void;
   onTaskFinish?: (result: ParallelTaskResult) => void;
 }
 
@@ -36,6 +38,8 @@ export interface ParallelTaskResult {
   durationMs: number;
   attempts?: DelegationAttempt[];
   logPath?: string;
+  completion?: CompletionStatus;
+  rounds?: number;
 }
 
 export async function delegateParallel(options: ParallelTaskOptions): Promise<ParallelTaskResult[]> {
@@ -69,6 +73,7 @@ export async function delegateParallel(options: ParallelTaskOptions): Promise<Pa
         fallbackAgent: options.fallbackAgent,
         workDir: options.workDir,
         timeoutSec: options.timeoutSec,
+        maxContinuations: options.maxContinuations,
         runId: `${baseRunId}-task-${idx}`,
         agyModel: options.agyModel,
         agyEffort: options.agyEffort,
@@ -82,6 +87,9 @@ export async function delegateParallel(options: ParallelTaskOptions): Promise<Pa
           options.onTaskProgress?.(idx, agent, text);
           options.onProgress?.(agent, text);
         },
+        onRound: (round, agent) => {
+          options.onTaskRound?.(idx, round, agent);
+        },
       });
 
       const taskResult: ParallelTaskResult = {
@@ -93,6 +101,8 @@ export async function delegateParallel(options: ParallelTaskOptions): Promise<Pa
         durationMs: res.durationMs,
         attempts: res.attempts,
         logPath: res.logPath,
+        completion: res.completion,
+        rounds: res.rounds,
       };
       results[idx] = taskResult;
       options.onTaskFinish?.(taskResult);
@@ -112,6 +122,8 @@ export async function delegateParallel(options: ParallelTaskOptions): Promise<Pa
       output: 'Task cancelled before dispatch.',
       durationMs: 0,
       attempts: [],
+      completion: 'unknown',
+      rounds: 0,
     };
   }
 

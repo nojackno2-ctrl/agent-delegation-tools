@@ -28,7 +28,7 @@ export class JobStore {
     try {
       const value = JSON.parse(fs.readFileSync(file, 'utf8')) as JobSnapshot;
       if (value.job_id !== id || typeof value.kind !== 'string' || !Array.isArray(value.usedAgents) ||
-          !['running', 'cancelling', 'succeeded', 'failed', 'cancelled', 'timed_out', 'interrupted'].includes(value.status)) return undefined;
+          !['running', 'cancelling', 'succeeded', 'incomplete', 'failed', 'cancelled', 'timed_out', 'interrupted'].includes(value.status)) return undefined;
       return value;
     } catch { return undefined; }
   }
