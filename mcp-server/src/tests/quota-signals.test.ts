@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { isQuotaExhausted } from '../core/quota-signals.js';
+import { endsWithQuotaNotice, isQuotaExhausted } from '../core/quota-signals.js';
 import { invokeCodex } from '../services/invokers/codex-invoker.js';
 import { invokeAgy } from '../services/invokers/agy-invoker.js';
 import { invokeClaude } from '../services/invokers/claude-invoker.js';
@@ -32,6 +32,31 @@ test('quota signatures cover real Codex and AGY exhaustion messages', () => {
   }
   for (const text of ['Task failed: a test assertion did not pass', 'listening on port 4290', 'no credit card required']) {
     assert.equal(isQuotaExhausted(text), false, text);
+  }
+});
+
+test('AGY quota notice as the last line counts even with exit 0; quoting it does not', async () => {
+  const notice = '\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h46m34s.';
+  assert.equal(endsWithQuotaNotice(notice + '\n'), true);
+  assert.equal(endsWithQuotaNotice('Half of the work is done.\n' + notice), true);
+  assert.equal(endsWithQuotaNotice(`The log said "${notice}"\nAll items are done.`), false);
+  assert.equal(endsWithQuotaNotice(''), false);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-quota-notice-'));
+  const saved = process.env.AGY_CLI_PATH;
+  try {
+    const script = path.join(dir, 'agy.cjs');
+    fs.writeFileSync(script, `console.log(${JSON.stringify('partial work\n' + notice)});`);
+    const exe = path.join(dir, 'agy' + (process.platform === 'win32' ? '.cmd' : ''));
+    fs.writeFileSync(exe, process.platform === 'win32' ? `@echo off\r\n"${process.execPath}" "${script}"\r\n` : `#!/bin/sh\n"${process.execPath}" "${script}"\n`, { mode: 0o755 });
+    process.env.AGY_CLI_PATH = exe;
+    clearExecutableCache();
+    const r = await invokeAgy({ prompt: 'x', workDir: dir });
+    assert.equal(r.exitCode, EXIT_CODES.QUOTA_EXCEEDED, r.output);
+  } finally {
+    if (saved === undefined) delete process.env.AGY_CLI_PATH; else process.env.AGY_CLI_PATH = saved;
+    clearExecutableCache();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

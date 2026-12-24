@@ -10,6 +10,7 @@
 
 ## 2026-12-24 Antigravity（Gemini Helium）：完成合約、Codex 目標模式、自動續跑與 `incomplete` 終態（MCP 1.3.0）
 
+- **AGY 額度用完被當成成功（同日修）**：實際發生三次——AGY 做到一半額度用完，只在最後一行印 `Individual quota reached…`，結束碼仍是 0，工作狀態顯示 `succeeded`。現在最後一行正好是這句就回報 Exit 10，換供應商接手並帶上已做的進度；報告中引用這句話不算。
 - **執行檔選擇（同日補）**：桌面版在 `%LOCALAPPDATA%\OpenAI\Codex\bin` 留下 11 月的 `0.167.0-alpha`，舊搜尋順序一直選到它。改為優先用自動更新的 `~/.codex/packages/standalone/current/bin`（需有 `codex-code-mode-host.exe`），`codex.ps1`、`status.ps1` 同步；使用者要求後已刪除該舊元件。`~/.codex/plugins/.plugin-appserver` 另有一份 0.167，屬 Codex 外掛元件，未動。
 - **真實 CLI 實測**：同一個「先做 a 就停」的目標，0.167 的 `codex exec` 一輪就結束，`exec resume` 後能接續並完成；0.180 會自己接續到目標完成。
 

@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { resolveAgyExecutable } from '../../core/executables.js';
 import { runAcpPrompt } from '../../core/acp-client.js';
 import { ExecutionResult, EXIT_CODES } from '../../core/types.js';
-import { isQuotaExhausted } from '../../core/quota-signals.js';
+import { endsWithQuotaNotice, isQuotaExhausted } from '../../core/quota-signals.js';
 import { DEFAULT_MODELS } from '../../core/defaults.js';
 
 export interface InvokeAgyOptions {
@@ -204,7 +204,8 @@ export async function invokeAgy(options: InvokeAgyOptions): Promise<ExecutionRes
   if (result.cancelled || result.timedOut) return { ...result, output: combinedOutput.trim() };
 
   // Quota/credit exhaustion (e.g. RESOURCE_EXHAUSTED 429) lets the dispatcher fail over.
-  if (result.exitCode !== 0 && isQuotaExhausted(combinedOutput)) {
+  // A turn cut off by the individual quota exits 0 with the notice as its last line.
+  if ((result.exitCode !== 0 && isQuotaExhausted(combinedOutput)) || endsWithQuotaNotice(result.stdout || combinedOutput)) {
     return {
       ...result,
       exitCode: EXIT_CODES.QUOTA_EXCEEDED,
