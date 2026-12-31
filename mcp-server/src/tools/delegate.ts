@@ -42,6 +42,11 @@ export const delegateTaskSchema = z.object({
     .enum(['codex', 'claude', 'agy', 'none'])
     .optional()
     .describe('Explicit fallback provider if primary fails or is depleted. \"none\" pins the run to the primary: no quota-based promotion and no failover.'),
+  external_only: z
+    .boolean()
+    .optional()
+    .default(false)
+    .describe("Never run this task on the host's own provider (a host-provider agent or fallback_agent is ignored). When the quota check finds no usable external CLI, return exit 75 at once without launching anything; the check is skipped if balance_quota is false or fallback_agent is \"none\"."),
   work_dir: z
     .string()
     .min(1)
@@ -112,6 +117,7 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
       balanceQuota: input.balance_quota,
       agent: input.agent as TargetAgent,
       fallbackAgent: input.fallback_agent as FallbackAgent,
+      externalOnly: input.external_only,
       workDir: input.work_dir,
       signal: context.signal,
       onProgress: context.onProgress,
@@ -148,7 +154,7 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
         content: [
           {
             type: 'text',
-            text: `Delegation to [${result.usedAgent}] failed (Exit ${result.exitCode}):\n${completionInfo}\n${logInfo}\n${failureDetails}${attemptsInfo}`,
+            text: `Delegation to [${result.usedAgent}] failed (Exit ${result.exitCode}):\n${completionInfo}\n${logInfo}\n${failureDetails}${attemptsInfo}${result.handoff ? `\n\nHand-off for the next worker:\n${result.handoff}` : ''}`,
           },
         ],
       };

@@ -28,6 +28,7 @@ export interface InvokeCodexOptions {
   directoryResolution?: DirectoryResolution;
 }
 
+const MAX_PROMPT_ARG_CHARS = 16_000;
 const SESSION_ID_RE = /^\s*session id:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*$/im;
 const RESUME_PREWORK_FAILURE_RE =
   /(?:(?:no rollout found|could not find)\b.{0,40}\b(?:thread|session|conversation)|(?:session|thread|conversation)(?:\s+id)?\b.{0,40}\b(?:not found|does not exist|missing|no such|unknown|invalid)|(?:unexpected|unknown|unrecognized|unsupported|invalid)\s+(?:argument|option|flag))/i;
@@ -207,7 +208,9 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
     }
 
     // Pass prompt to exec / exec resume
-    args.push(options.prompt);
+    // Windows caps a command line at 32,767 characters; long prompts (hand-offs add up) go over stdin.
+    const promptOverStdin = options.prompt.length > MAX_PROMPT_ARG_CHARS;
+    args.push(promptOverStdin ? '-' : options.prompt);
 
     // 0/undefined = no limit: long-running subagents are left to finish.
     const timeoutMs = (options.timeoutSec ?? 0) * 1000;
@@ -217,6 +220,7 @@ export async function invokeCodex(options: InvokeCodexOptions): Promise<Executio
       args,
       cwd: dirResolution.effectivePath,
       timeoutMs,
+      ...(promptOverStdin ? { stdinString: options.prompt } : {}),
       signal: controller.signal,
       onStdout: text => { detector.write('stdout', text); options.onProgress?.('codex', text); },
       onStderr: text => { detector.write('stderr', text); options.onProgress?.('codex', text); },

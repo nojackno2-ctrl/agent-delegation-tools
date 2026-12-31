@@ -3,10 +3,32 @@
 ## Current state
 
 - Native TypeScript/Node MCP server and PowerShell wrappers delegate to AGY, Codex, and Claude with quota-aware routing. Defaults (all effort `low`): `gemini-helium` / `gpt-6.1-terra` / `claude-sonnet-5-5`. Advisor defaults: `gemini-4-neon` (`xhigh`) / `gpt-6.3-astra` (`max`) / `claude-opus-5-5` (`max`).
+- Claude Workflow/Ultracode bridge: `skills/agent-delegation-tools/claude/` (relay agent, `ext()` guide, hook); see the 2026-12-31 entry.
 - Eleven tools: get_agent_quotas, delegate_task, delegate_parallel, consult_advisor, configure_advisor, invoke_agy, invoke_codex, invoke_claude, get_job_status, get_job_result, cancel_job. delegate_* and consult_advisor default to async=true; poll get_job_result (wait_sec default 25, clamped to 50; task_index / refetch). Finished jobs are kept 7 days on disk in <logs dir>/jobs; running jobs die with the server. invoke_* default to synchronous.
 - Build/test from mcp-server: npm install; npm run build; npm run lint; npm test (rebuilds dist, so never run two at once). From repo root: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/run-all.ps1. PowerShell wrappers live only in skills/agent-delegation-tools/scripts; install.ps1 syncs the personal copies.
 - Known open issues: reconnect hosts after rebuilding; desktop request timeouts require dispatch/poll; AGY /usage takes about 3-6 s; Codex sandbox ACL setup can fail for orphaned repo ownership; read-only nested MCP calls can require approval; a Claude CLI child whose last message answers a background-task notice loses its real report (seen once).167 alpha) even though `~/.codex/packages/standalone/releases/0.180.0-x86_64-pc-windows-msvc/bin` contains both `codex.exe` and `codex-code-mode-host.exe` (workaround: set `CODEX_CLI_PATH` to the standalone `codex.exe`, selection logic intentionally unchanged for now); Codex 0.180 warns that `-c model_reasoning_effort` is deprecated in favour of `--effort` (still works); Codex can exit 0 after reporting it could not write any file (two jobs in the history, cause unknown, not reproduced), so exit 0 never proves a change was made; if a dead server's PID is reused, its job shows as running under another owner. Only Codex workspace-write provides OS sandbox confinement; AGY/Claude write modes skip prompts.
 - Older history (before 2026-11-26): [docs/handoff-archive.md](docs/handoff-archive.md). Read it only when a past decision matters. When this file grows past about ten dated entries, move the oldest there verbatim.
+
+## 2026-12-31 Claude：Workflow／Ultracode 三家自動分工與中斷接手（1.4.0）
+
+- **原因**：檢查 `D:\D2-Survivors` 的對話紀錄，兩個主要 session 共 71 次 Workflow、454 份子代理紀錄，沒有任何一份呼叫過 AGY／Codex，使用者只能一直手動要求分工、提醒額度重置。Workflow 的 `agent()` 只能開 Claude。
+- **使用者定調**：大量工作由 Claude 子代理並行做，但 AGY 與 Codex 有額度就不能閒著；三家都要用到；AGY／Codex 斷額度時保留成果，讓其他 AI 接手。
+- **改動**：
+  - `skills/agent-delegation-tools/claude/`：`external-worker.md`（Haiku 轉接代理）、`workflow-guide.md`（規則與 `ext()`，同時任務數 `SLOTS` 預設 codex 1／agy 1／claude 12，外部有空位先派）、`workflow-hook.mjs`（`SessionStart` 注入規則；`PreToolUse(Workflow)` 擋下只用一家的腳本，例外註解 `// single-provider: 原因`）。
+  - `register.ts` 安裝代理與 hook（合併進 `~/.claude/settings.json`，先備份為 `.agent-delegation.bak`）；`install.ps1 -Uninstall -Mcp` 移除。
+  - `delegate_task` 新增 `external_only`：不使用主機同供應商；沒有可用外部 CLI 時立即回 `75`。
+  - `core/handoff.ts`：寫入模式中斷時產生交接內容（執行期間改過的檔案、commit、最後輸出、log 路徑），逐家累積，附給下一家或附在失敗結果的 `Hand-off for the next worker`。
+  - Codex 提示超過 16,000 字改走 stdin；先前一律走命令列參數，超過 Windows 約 32K 上限會 `ENAMETOOLONG`。
+- **發現**：
+  - Workflow 會把使用者最新一則訊息附給每個子代理，並註明衝突時以它為準。轉接代理曾因此把「主題不同」當成衝突而不派工，`external-worker.md` 已寫明如何判斷。
+  - session 開始時若 `~/.claude/agents` 不存在，該 session 不會立即載到新代理；hook 則即時生效。這種情況 `ext()` 會改由 Claude 接手。
+  - 指派取決於完成順序，所以 `resumeFromRunId` 可能重跑部分已完成的任務。
+- **驗證**：
+  - 自動測試：`npm test` 213/213、`tests/*.Tests.ps1` 10/10。`total timeout budget spans across rounds`（0.9 秒預算）曾在機器忙碌時失敗一次，重跑通過。
+  - 真實測試（全新 `claude -p` session，提示沒提 AGY／Codex）：5 個任務分給 AGY 1、Codex 1、Claude 3 並行，全部完成。
+  - 真實測試（Codex 用「做一半就斷額度」的替身）：真的 AGY 保留半成品並完成；另一個 session 由真的 Claude Sonnet 接手完成。
+- **未驗證**：真實額度在執行途中耗盡（只用替身模擬）；AGY 中斷後由真的 Codex 接手，以及兩家都斷的累積交接（只有替身測試）；Claude 5 小時額度偏低時調整 `SLOTS`、額度重置後用 CronCreate 接續（只寫在規則裡，靠模型遵守）。
+- 既有 MCP 連線與已開啟的 Claude session 需重開才會載入新版。
 
 ## 2026-12-24 Antigravity（Gemini Helium）：完成合約、Codex 目標模式、自動續跑與 `incomplete` 終態（MCP 1.3.0）
 

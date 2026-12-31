@@ -194,6 +194,78 @@ function Deregister-McpServer {
             Write-Host "  [Deregistered] Codex config.toml: $codexToml" -ForegroundColor Gray
         } catch { }
     }
+
+    # 7. Claude Code Workflow agent & hooks
+    $workflowAgent = Join-Path $HomeDirectory '.claude\agents\external-worker.md'
+    if (Test-Path -LiteralPath $workflowAgent -PathType Leaf) {
+        try {
+            Remove-Item -LiteralPath $workflowAgent -Force
+            Write-Host "  [Removed] Claude Workflow agent: $workflowAgent" -ForegroundColor Gray
+        } catch { }
+    }
+
+    $claudeSettings = Join-Path $HomeDirectory '.claude\settings.json'
+    if (Test-Path -LiteralPath $claudeSettings -PathType Leaf) {
+        try {
+            $json = Get-Content -LiteralPath $claudeSettings -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($null -ne $json -and $null -ne $json.PSObject.Properties['hooks'] -and $null -ne $json.hooks) {
+                $changed = $false
+                $eventNames = @($json.hooks.PSObject.Properties | ForEach-Object { $_.Name })
+                foreach ($eventName in $eventNames) {
+                    $eventValue = $json.hooks.PSObject.Properties[$eventName].Value
+                    if ($eventValue -isnot [System.Array]) { continue }
+
+                    $keptGroups = New-Object System.Collections.Generic.List[object]
+                    foreach ($group in $eventValue) {
+                        if ($null -ne $group -and $null -ne $group.PSObject.Properties['hooks'] -and $group.hooks -is [System.Array]) {
+                            $keptHooks = New-Object System.Collections.Generic.List[object]
+                            foreach ($hook in $group.hooks) {
+                                $isOurs = $false
+                                if ($null -ne $hook) {
+                                    $cmdProp = $hook.PSObject.Properties['command']
+                                    if ($null -ne $cmdProp -and $cmdProp.Value -is [string] -and $cmdProp.Value.Contains('workflow-hook.mjs')) {
+                                        $isOurs = $true
+                                    }
+                                    $argsProp = $hook.PSObject.Properties['args']
+                                    if (-not $isOurs -and $null -ne $argsProp -and $argsProp.Value -is [System.Array]) {
+                                        foreach ($arg in $argsProp.Value) {
+                                            if ($arg -is [string] -and $arg.Contains('workflow-hook.mjs')) {
+                                                $isOurs = $true
+                                                break
+                                            }
+                                        }
+                                    }
+                                }
+                                if ($isOurs) {
+                                    $changed = $true
+                                } else {
+                                    $keptHooks.Add($hook)
+                                }
+                            }
+                            if ($keptHooks.Count -gt 0) {
+                                $group.hooks = [object[]]$keptHooks.ToArray()
+                                $keptGroups.Add($group)
+                            }
+                        } else {
+                            $keptGroups.Add($group)
+                        }
+                    }
+
+                    if ($keptGroups.Count -eq 0) {
+                        $json.hooks.PSObject.Properties.Remove($eventName)
+                    } else {
+                        $json.hooks.PSObject.Properties[$eventName].Value = [object[]]$keptGroups.ToArray()
+                    }
+                }
+
+                if ($changed) {
+                    $outputJson = $json | ConvertTo-Json -Depth 32
+                    [IO.File]::WriteAllText($claudeSettings, $outputJson, (New-Object Text.UTF8Encoding($false)))
+                    Write-Host "  [Deregistered] Claude Workflow hooks: $claudeSettings" -ForegroundColor Gray
+                }
+            }
+        } catch { }
+    }
 }
 
 if (-not (Test-Path -LiteralPath (Join-Path $SourceRoot 'SKILL.md') -PathType Leaf)) {

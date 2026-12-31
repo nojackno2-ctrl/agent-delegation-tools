@@ -18,6 +18,10 @@ const __dirname = path.dirname(__filename);
 // Root of mcp-server is __dirname / .. (when compiled in dist/)
 export const mcpServerRoot = path.resolve(__dirname, '..');
 export const serverIndexPath = path.join(mcpServerRoot, 'dist', 'index.js').replace(/\\/g, '/');
+const claudeWorkflowDir = path.resolve(mcpServerRoot, '..', 'skills', 'agent-delegation-tools', 'claude');
+export const externalWorkerSourcePath = path.join(claudeWorkflowDir, 'external-worker.md');
+export const workflowHookPath = path.join(claudeWorkflowDir, 'workflow-hook.mjs').replace(/\\/g, '/');
+const WORKFLOW_HOOK_MARKER = 'workflow-hook.mjs';
 
 export const tools = [
   {
@@ -460,6 +464,111 @@ export function registerClaudeToolTimeout(home: string) {
   }
 }
 
+export function registerClaudeWorkflowAgent(home: string) {
+  const targetPath = path.join(home, '.claude', 'agents', 'external-worker.md');
+  try {
+    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+    fs.copyFileSync(externalWorkerSourcePath, targetPath);
+    console.log(`[OK] Claude Code Workflow agent: ${targetPath}`);
+  } catch (e: any) {
+    console.warn(`[WARN] Failed to install ${targetPath}: ${e.message}`);
+  }
+}
+
+function isWorkflowHookEntry(entry: any): boolean {
+  if (!entry || typeof entry !== 'object') return false;
+  if (typeof entry.command === 'string' && entry.command.includes(WORKFLOW_HOOK_MARKER)) {
+    return true;
+  }
+  if (
+    Array.isArray(entry.args) &&
+    entry.args.some((arg: any) => typeof arg === 'string' && arg.includes(WORKFLOW_HOOK_MARKER))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function mergeWorkflowHooks(settings: any, nodePath: string, hookPath: string): any {
+  const next = settings && typeof settings === 'object' && !Array.isArray(settings) ? { ...settings } : {};
+  const sourceHooks =
+    next.hooks && typeof next.hooks === 'object' && !Array.isArray(next.hooks) ? next.hooks : {};
+  const hooks: Record<string, any> = {};
+
+  for (const [event, value] of Object.entries(sourceHooks)) {
+    if (!Array.isArray(value)) {
+      hooks[event] = value;
+      continue;
+    }
+
+    const filteredGroups: any[] = [];
+    for (const group of value) {
+      if (group && typeof group === 'object' && Array.isArray(group.hooks)) {
+        const remainingHooks = group.hooks.filter((entry: any) => !isWorkflowHookEntry(entry));
+        if (remainingHooks.length > 0) {
+          filteredGroups.push({ ...group, hooks: remainingHooks });
+        }
+      } else {
+        filteredGroups.push(group);
+      }
+    }
+
+    if (filteredGroups.length > 0) {
+      hooks[event] = filteredGroups;
+    }
+  }
+
+  const sessionStart = Array.isArray(hooks.SessionStart) ? [...hooks.SessionStart] : [];
+  sessionStart.push({
+    hooks: [{ type: 'command', command: nodePath, args: [hookPath], timeout: 10 }],
+  });
+  hooks.SessionStart = sessionStart;
+
+  const preToolUse = Array.isArray(hooks.PreToolUse) ? [...hooks.PreToolUse] : [];
+  preToolUse.push({
+    matcher: 'Workflow',
+    hooks: [{ type: 'command', command: nodePath, args: [hookPath], timeout: 10 }],
+  });
+  hooks.PreToolUse = preToolUse;
+
+  next.hooks = hooks;
+  return next;
+}
+
+export function registerClaudeWorkflowHooks(home: string, nodePath: string = resolveNodePath()) {
+  const settingsPath = path.join(home, '.claude', 'settings.json');
+  const backupPath = `${settingsPath}.agent-delegation.bak`;
+  const existed = fs.existsSync(settingsPath);
+  let originalContent: string | null = null;
+  let original: any = {};
+
+  if (existed) {
+    originalContent = fs.readFileSync(settingsPath, 'utf8');
+    try {
+      // Windows PowerShell 5.1 writes settings files with a BOM.
+      original = JSON.parse(originalContent.replace(/^\uFEFF/, ''));
+    } catch (e: any) {
+      console.warn(`[WARN] Skipping ${settingsPath}: invalid JSON (${e.message})`);
+      return;
+    }
+  }
+
+  const updated = mergeWorkflowHooks(original, nodePath, workflowHookPath);
+  const nextContent = JSON.stringify(updated, null, 2);
+
+  if (originalContent !== null && originalContent === nextContent) {
+    console.log(`[OK] Claude Code Workflow hooks (unchanged): ${settingsPath}`);
+    return;
+  }
+
+  fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
+  if (existed) {
+    fs.copyFileSync(settingsPath, backupPath);
+  }
+  fs.writeFileSync(settingsPath, nextContent, 'utf8');
+  console.log(`[OK] Claude Code Workflow hooks: ${settingsPath}`);
+}
+
 export function registerCodex(home: string, serverPath: string, nodePath: string = resolveNodePath()) {
   const configPath = path.join(home, '.codex', 'config.toml');
   if (fs.existsSync(configPath)) {
@@ -487,6 +596,8 @@ export function registerAll(nodePath: string = resolveNodePath()) {
   registerClaudeDesktop(appdata, serverIndexPath, nodePath);
   registerClaudeCli(home, serverIndexPath, nodePath);
   registerClaudeToolTimeout(home);
+  registerClaudeWorkflowAgent(home);
+  registerClaudeWorkflowHooks(home, nodePath);
   registerCodex(home, serverIndexPath, nodePath);
 
   console.log('\n=== All AI Client Registrations Complete! ===');

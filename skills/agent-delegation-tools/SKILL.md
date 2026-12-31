@@ -84,6 +84,10 @@ The `agent-delegation` MCP server applies these same defaults automatically, so 
 - Responses are compact JSON capped at `32000` chars total. `delegate_parallel` returns a structured `tasks` array (not stringified JSON) and splits the budget fairly with tail truncation; pass `task_index` (0-based) to retrieve one task with the full budget. Repeating the same finished `(job_id, task_index)` poll within 30s returns a brief unless `refetch=true`.
 - Codex fails fast with exit `79` if it stays on `ERROR: Reconnecting... waiting for network` for 90s with no progress (`AGENT_DELEGATION_NETWORK_STALL_SEC`, `0` disables). In write sandboxes, `delegate_task` prepends a `git status`/`git diff` hand-off note when failing over after an attempt ran longer than 20s.
 
+## Claude Code Workflow (Ultracode) integration
+
+When writing a Workflow script on a Claude host, share the work between Claude, AGY and Codex without waiting to be asked: copy the `ext()` helper from `claude/workflow-guide.md` in this package and call it instead of `agent()`. A free Codex or AGY gets the next task first and Claude subagents run all the rest in parallel, so the external CLIs are never idle while they have quota (AGY / Codex go through the `external-worker` relay agent, with live quota read on every dispatch). When one is out of quota or fails, another takes over from the work already saved, using the hand-off note (changed files, commits, last output, log path). A PreToolUse hook denies scripts whose work all goes to one provider; add `// single-provider: <reason>` when that is intended. The agent and hooks are installed by `install.ps1 -Mcp`.
+
 ## Prepare
 
 1. Read `AGENTS.md` and `AI_HANDOFF.md` in the target project when present.

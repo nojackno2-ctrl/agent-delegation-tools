@@ -62,9 +62,21 @@ export function buildDelegationPolicy(hostAgent: AgentName = getHostAgent()): st
     - Execute phase (write-capable): Carry out delegated steps via delegate_task, delegate_parallel, invoke_codex, invoke_claude, and consult_advisor (polling get_job_result for async jobs), then verify diffs and tests before handing back [plan review].`
       : '';
 
+  // Kept near the top: Claude Code truncates long server instructions.
+  const workflowRule =
+    hostAgent === 'claude'
+      ? `Workflow / Ultracode scripts: standing user preference, no reminder needed.
+Run many tasks at once and never leave agy / codex idle while they have quota.
+Split the work into independent tasks and dispatch them in parallel with the ext()
+helper supplied at session start: a free codex or agy (through agentType
+'external-worker') gets the next task first, Claude subagents take all the rest. Inside Workflow this overrides rules 1-2.
+
+`
+      : '';
+
   return `Delegation-first policy for this workspace (active host: ${hostLabel}).
 
-The parent agent is a dispatcher. Real work belongs to the three subscription
+${workflowRule}The parent agent is a dispatcher. Real work belongs to the three subscription
 CLIs behind these tools:
 
   - agy    -> Google Antigravity, ${DEFAULT_MODELS.agy.model}, effort ${DEFAULT_MODELS.agy.effort} (default)

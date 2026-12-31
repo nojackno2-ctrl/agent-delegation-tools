@@ -84,6 +84,31 @@ try {
         Assert-True (-not (Test-Path -LiteralPath $dest)) "Uninstall -All did not remove $dest."
     }
 
+    # 7b. -Uninstall -Mcp removes only our Workflow agent and hooks
+    $claudeHome = Join-Path $testRoot '.claude'
+    $agentFile = Join-Path $claudeHome 'agents\external-worker.md'
+    $settingsFile = Join-Path $claudeHome 'settings.json'
+    New-Item -ItemType Directory -Path (Split-Path -Parent $agentFile) -Force | Out-Null
+    $utf8 = New-Object Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText($agentFile, 'x', $utf8)
+    [IO.File]::WriteAllText($settingsFile, '{"theme":"dark","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node","args":["D:/x/workflow-hook.mjs"]}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"guard.sh"}]},{"matcher":"Workflow","hooks":[{"type":"command","command":"node","args":["D:/x/workflow-hook.mjs"]}]}]}}', $utf8)
+    $oldAppData = $env:APPDATA
+    try {
+        $env:APPDATA = Join-Path $testRoot 'AppData\Roaming'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -Target claude -Uninstall -Mcp | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Uninstall -Mcp failed with exit code $LASTEXITCODE." }
+    }
+    finally {
+        $env:APPDATA = $oldAppData
+    }
+    Assert-True (-not (Test-Path -LiteralPath $agentFile)) 'Uninstall -Mcp did not remove the Workflow agent.'
+    $settingsText = [IO.File]::ReadAllText($settingsFile)
+    $settings = $settingsText | ConvertFrom-Json
+    Assert-True (-not $settingsText.Contains('workflow-hook.mjs')) 'Uninstall -Mcp left a Workflow hook behind.'
+    Assert-True ($settings.theme -eq 'dark') 'Uninstall -Mcp lost an unrelated setting.'
+    Assert-True ($settings.hooks.PreToolUse -is [array] -and $settings.hooks.PreToolUse[0].hooks -is [array]) 'Uninstall -Mcp must keep hook arrays as arrays.'
+    Assert-True ($settings.hooks.PreToolUse[0].hooks[0].command -eq 'guard.sh') 'Uninstall -Mcp removed a foreign hook.'
+
     # 8. Test npm failure path with fake npm on PATH
     # Reinstall skills first
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer -All | Out-Null

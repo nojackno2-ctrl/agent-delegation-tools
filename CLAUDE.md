@@ -29,6 +29,8 @@
     用 `configure_advisor` 查看或設定本對話預設顧問（`auto`｜`agy`｜`codex`｜`claude`）。`consult_advisor` 預設 `async=true`，搭配 `get_job_result` 輪詢。
 10. **Codex 目標模式與斷線。** `delegate_task`／`delegate_parallel` 的寫入模式 `implementation`／`scaffolding` 任務在 Codex 執行時預設啟用 Goal Mode（`codex_ephemeral` 改為三態：未設定＝上述任務用持久執行緒＋`create_goal`／`update_goal` 指示＋`exec resume` 續跑並保留 ASCII junction 至結束、缺狀態行最多補跑 1 次，其餘任務 ephemeral；`true`＝舊版 ephemeral 且無目標提示；`false`＝持久執行緒）。若 `resume` 無 session id 或在做事前失敗（session not found / unsupported option），該輪退回新執行的 hand-off 提示；額度／認證／環境失敗沿用既有容錯切換。`invoke_codex` 維持原始單輪行為與預設 `ephemeral=true`（需目標工具時傳 `ephemeral=false`）。`read-only`、`analysis`、`review` 不加目標提示也不續跑。Codex 一開始就連不上端點超過 90 秒時，會以退出碼 `79` 結束並切換備援；先檢查網路與 `~/.codex/config.toml` 的 `openai_base_url`。
 
+11. **Workflow／Ultracode 三家分工（在 Workflow 內優先於規則 1、2）。** 在 Claude 主機寫 Workflow 腳本時，工作一律用 `ext()` 派出，切成多個獨立任務同時派出，不必等使用者提醒：Codex、AGY 誰空著就先給誰，其餘由 Claude 子代理並行做。AGY 與 Codex 有額度就不能閒著，沒額度時由其他家頂上；做到一半斷額度時，成果留在工作樹，並附上交接內容讓下一家接著做。直接用 `agent()` 的只有最後的核對、彙整與裁決。規則與 `ext()` 原始碼在 `skills/agent-delegation-tools/claude/workflow-guide.md`，由 `SessionStart` hook 注入；`PreToolUse` hook 會擋下工作全部只由一家做的腳本，確實只適合一家時加註解 `// single-provider: 原因`。
+
 ## 例外
 
 - 使用者明確要求由 Claude 本身處理，或工作只是幾行的設定 / 本機小修改。

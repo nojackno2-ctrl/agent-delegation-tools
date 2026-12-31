@@ -173,6 +173,7 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
   - `balance_quota` (boolean, 可選): 自動避開額度剩餘 $\le 10\%$ 或已耗盡的後端（預設 `true`）
   - `agent` (enum, 可選): 強制指定後端 (`"auto"` | `"codex"` | `"claude"` | `"agy"`)
   - `fallback_agent` (enum, 可選): 指定備用後端 (`"codex"` | `"claude"` | `"agy"` | `"none"`)。`"none"` 會把工作固定在主要後端：不做額度轉移、也不失敗轉移
+  - `external_only` (boolean, 預設 `false`): 絕不使用與主機同供應商的後端；額度檢查後沒有可用的外部 CLI 時，不啟動任何工作，立即以退出碼 `75` 回報
   - `work_dir` (string, 必填): 絕對路徑，必須是既存目錄
   - `async` (boolean, 可選): 預設 `true`，立即傳回 `job_id`；`false` 同步等待
   - `timeout_sec` (number, 可選): 預設 `0` 不限執行時間；正值設定跨越所有續跑輪次的總逾時預算
@@ -240,6 +241,24 @@ Desktop MCP 主機有自己的請求逾時限制，會忽略 `MCP_TOOL_TIMEOUT`�
 5. 回應採用精簡 JSON（無縮排），總長度預算為 `32000` 字元：單一任務只於失敗或多次嘗試時附精簡 `attempts`（無重複 `outputTail`）；`delegate_parallel` 直接回傳結構化 `tasks` 陣列（不再包一層字串化 JSON），超額時公平分配預算並保留尾端，可搭配 `task_index` 單獨讀取某個任務。寫入模式下若前次嘗試超過 20 秒後（或已有 `partial` 進度後）才容錯切換，`delegate_task` 會自動加上 hand-off 提示，要求下一個代理先檢查 `git status` / `git diff`。
 
 `invoke_agy`、`invoke_codex`、`invoke_claude` 預設同步（`async=false`），長任務請明確傳 `async=true`，再使用同一套輪詢流程。`delegate_*` 也可傳 `async=false` 同步等待，但仍受主機請求逾時限制。工作結果以原子寫入保存於 `<logsDir>/jobs/<job_id>.json`（`AGENT_DELEGATION_LOG_DIR` 可指定絕對路徑，預設為系統 tmp 下的 log 目錄），在磁碟上保留 **7 天**，可跨伺服器重啟查詢；**執行中的工作不會跨重啟保留**（若原擁有行程已結束，狀態會標記為 `interrupted`）。同資料夾的完整執行 log（`*.log`）保留 **14 天**，寫入新 log 時自動清除過期檔案（每小時最多一次），只刪本工具產生的檔名。
+
+## Claude Code Workflow（Ultracode）自動分工
+
+Workflow 腳本只能開 Claude 子代理。這套整合讓工作自動由三家分工，不必每次開口要求；大量工作由 Claude 子代理並行，AGY 與 Codex 只要有額度就不閒著，分擔 Claude 的用量。檔案在 `skills/agent-delegation-tools/claude/`：
+
+| 檔案 | 作用 |
+|---|---|
+| `external-worker.md` | 轉接代理（Haiku）：把一個任務交給 `delegate_task`（`external_only=true`），輪詢到結束後原樣回傳。安裝到 `~/.claude/agents/` |
+| `workflow-guide.md` | 規則與 `ext()` 輔助函式：Codex、AGY 誰空著就先給誰，都在忙才給 Claude Sonnet（各家同時任務數由 `SLOTS` 設定，預設 1／1／12），一家沒額度或失敗時由其他家接手 |
+| `workflow-hook.mjs` | `SessionStart` 注入規則；`PreToolUse(Workflow)` 擋下工作全部只由一家做的腳本，並附上規則。發生錯誤時一律放行 |
+
+- **額度**：派給 AGY／Codex 時都讀即時額度，任一時段剩餘 10% 以下就由其他家頂上；重置後下一次派工自動恢復使用。
+- **中斷接手**：AGY／Codex 做到一半斷額度時，已改的檔案留在工作樹，`delegate_*` 會把交接內容（執行期間改過的檔案、commit、最後輸出、完整 log 路徑）交給下一家；兩家都斷時，交接內容附在失敗結果的 `Hand-off for the next worker` 段落，由 Claude 接著完成。只適用寫入模式；檔案清單需要 git 儲存庫。
+- **例外**：腳本加上 `// single-provider: 原因` 即放行；以 `resumeFromRunId` 接續與以名稱執行的已存 Workflow 不檢查。
+- **安裝**：`npm run install:mcp`（或 `install.ps1 -Mcp`）會一併安裝代理與 hook，只增修自己的項目，並把原設定備份為 `~/.claude/settings.json.agent-delegation.bak`。安裝前就開著的 Claude session 要重開才載得到轉接代理。
+- **移除**：`install.ps1 -Uninstall -Mcp -Target claude`。
+
+---
 
 ## 沙箱邊界與 Windows 疑難排解
 

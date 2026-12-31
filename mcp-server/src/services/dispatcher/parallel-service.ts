@@ -97,7 +97,7 @@ export async function delegateParallel(options: ParallelTaskOptions): Promise<Pa
         prompt: cappedPrompt,
         usedAgent: res.usedAgent,
         exitCode: res.exitCode,
-        output: capOutputTail(res.output || res.stdout || res.stderr, 200000, res.logPath),
+        output: capOutputTail(res.output || res.stdout || res.stderr, 200000, res.logPath) + (res.handoff ? `\n\nHand-off for the next worker:\n${res.handoff}` : ''),
         durationMs: res.durationMs,
         attempts: res.attempts,
         logPath: res.logPath,

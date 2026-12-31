@@ -67,6 +67,10 @@ From the repository root:
 
 ---
 
+### Claude Code Workflow bridge
+
+Workflow scripts can only spawn Claude agents, so `claude/` in the skill package bridges them to the MCP server: `ext()` (in `workflow-guide.md`) -> `external-worker` agent -> `delegate_task` with `external_only=true`. `external_only` keeps the host's provider out of the candidate list and returns exit 75 without launching anything when no external CLI is healthy; `ext()` then hands the task to a native Claude agent. `ext()` keeps a small slot pool in the script (`SLOTS`, default codex 1 / agy 1 / claude 12): a free external CLI takes the next task, otherwise Claude does, and waiting tasks go to whichever slot frees first. Assignment therefore depends on completion order, so a resumed run may re-run tasks that would otherwise come from cache. `workflow-hook.mjs` injects the guide at session start and denies scripts whose work all goes to one provider. `register.ts` installs the agent file and merges the hooks into `~/.claude/settings.json`; the hook runs from this checkout. An interrupted write-capable run leaves a hand-off note (`core/handoff.ts`): files changed and commits made since that agent started, its last output, and the log path. Notes accumulate across providers, are appended to the next provider's prompt, and are returned as `handoff` when every candidate fails, so `ext()` can pass them to Claude. The harness also shows each workflow agent the user's latest message, which the relay prompt must address, otherwise the relay may act on that message instead of its task.
+
 ## 4. Asynchronous MCP Job Architecture
 
 Desktop MCP hosts (such as Claude Desktop and VS Code) enforce hard internal request timeouts on tool calls (typically 30–60 seconds) and completely ignore server-side timeout configurations such as `MCP_TOOL_TIMEOUT`. Large coding and refactoring tasks running on external CLIs often take several minutes.
