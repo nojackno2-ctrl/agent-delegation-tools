@@ -1,6 +1,6 @@
 import { AgentName, TargetAgent, FallbackAgent, TaskType, SandboxMode, CompletionStatus, EXIT_CODES, DelegationAttempt } from '../../core/types.js';
 import { delegateTask } from './delegate-service.js';
-import { getExternalAgents } from '../../core/defaults.js';
+import { Difficulty, getExternalAgents } from '../../core/defaults.js';
 import { capOutputTail, generateRunId } from '../../core/logging.js';
 
 export interface ParallelTaskOptions {
@@ -14,6 +14,8 @@ export interface ParallelTaskOptions {
   workDir?: string;
   timeoutSec?: number;
   maxContinuations?: number;
+  /** One difficulty for the whole batch, or one per task. */
+  difficulty?: Difficulty | Difficulty[];
   agyModel?: string;
   agyEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   claudeModel?: string;
@@ -75,6 +77,7 @@ export async function delegateParallel(options: ParallelTaskOptions): Promise<Pa
         timeoutSec: options.timeoutSec,
         maxContinuations: options.maxContinuations,
         runId: `${baseRunId}-task-${idx}`,
+        difficulty: Array.isArray(options.difficulty) ? options.difficulty[idx] : options.difficulty,
         agyModel: options.agyModel,
         agyEffort: options.agyEffort,
         claudeModel: options.claudeModel,

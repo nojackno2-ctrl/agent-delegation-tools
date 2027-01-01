@@ -3,7 +3,7 @@ import { evaluateProviderHealth, getAgentQuota, getDynamicQuotaHealth, markProvi
 import { invokeAgy } from '../invokers/agy-invoker.js';
 import { invokeCodex, isCodexResumePreWorkFailure } from '../invokers/codex-invoker.js';
 import { invokeClaude } from '../invokers/claude-invoker.js';
-import { DEFAULT_MODELS, defaultAgentForTaskType, DEFAULT_SANDBOX, getExternalAgents, isExternalAgent, isWriteSandbox } from '../../core/defaults.js';
+import { DEFAULT_MODELS, DIFFICULTY_MODELS, Difficulty, defaultAgentForTaskType, DEFAULT_SANDBOX, getExternalAgents, isExternalAgent, isWriteSandbox } from '../../core/defaults.js';
 import { DirectoryResolution, ensureAsciiDirectory } from '../../core/junction.js';
 import { writeRunLog, generateRunId, truncateTail } from '../../core/logging.js';
 import { buildHandoffNote, traceWorkSince } from '../../core/handoff.js';
@@ -171,6 +171,8 @@ export interface DelegateOptions {
   /** Never run on the host's own provider; return at once when no external CLI is usable. */
   externalOnly?: boolean;
   workDir?: string;
+  /** Picks model and effort for whichever provider runs; explicit models and efforts win. */
+  difficulty?: Difficulty;
   agyModel?: string;
   agyEffort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';
   claudeModel?: string;
@@ -232,7 +234,10 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
     ? undefined
     : options.fallbackAgent;
   let primaryAgent: AgentName = explicitAgent ?? defaultAgentForTaskType(taskType);
-  const agyModel = options.agyModel || DEFAULT_MODELS.agy.model;
+  const level = options.difficulty && DIFFICULTY_MODELS[options.difficulty];
+  const agyModel = options.agyModel || level?.agy.model || DEFAULT_MODELS.agy.model;
+  // An explicit AGY model can carry its own effort ("Gemini Neon (High)"), so leave that to the invoker.
+  const agyEffort = options.agyEffort || (options.agyModel ? undefined : level?.agy.effort);
 
   const fallbackChain: AgentName[] = [];
   if (options.signal?.aborted) {
@@ -313,8 +318,8 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
         return await invokeAgy({
           prompt,
           mode: isWriteSandbox(sandbox) ? 'accept-edits' : 'plan',
-          model: options.agyModel,
-          effort: options.agyEffort,
+          model: agyModel,
+          effort: agyEffort,
           workDir: options.workDir,
           timeoutSec,
           signal: options.signal,
@@ -336,8 +341,8 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
         return await invokeCodex({
           prompt,
           sandbox,
-          model: options.codexModel,
-          effort: options.codexEffort,
+          model: options.codexModel || level?.codex.model,
+          effort: options.codexEffort || level?.codex.effort,
           ephemeral: effectiveCodexEphemeral,
           resumeSessionId,
           directoryResolution: codexDirResolution,
@@ -350,8 +355,8 @@ export async function delegateTask(options: DelegateOptions): Promise<ExecutionR
         return await invokeClaude({
           prompt,
           mode: sandbox,
-          model: options.claudeModel,
-          effort: options.claudeEffort,
+          model: options.claudeModel || level?.claude.model,
+          effort: options.claudeEffort || level?.claude.effort,
           workDir: options.workDir,
           timeoutSec,
           signal: options.signal,

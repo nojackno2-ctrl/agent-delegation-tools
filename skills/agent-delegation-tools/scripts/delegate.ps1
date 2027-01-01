@@ -26,6 +26,10 @@ param(
 
     [string]$Effort,
 
+    # Picks model and effort for every backend; explicit model/effort settings win.
+    [ValidateSet('easy', 'normal', 'hard', 'expert')]
+    [string]$Difficulty,
+
     [string]$AgyModel,
 
     [ValidateSet('low', 'medium', 'high', 'xhigh', 'max')]
@@ -237,6 +241,14 @@ $script:DefaultBackendEffort = @{
     claude = 'low'
 }
 
+# Keep in sync with DIFFICULTY_MODELS in mcp-server/src/core/defaults.ts.
+$script:DifficultyModel = @{
+    easy   = @{ agy = 'gemini-helium', 'low'; codex = 'gpt-6-luna', 'low'; claude = 'claude-haiku-5-5', 'low' }
+    normal = @{ agy = 'gemini-helium', 'medium'; codex = 'gpt-6.1-terra', 'low'; claude = 'claude-sonnet-5-5', 'low' }
+    hard   = @{ agy = 'gemini-4-neon', 'high'; codex = 'gpt-6.1-terra', 'high'; claude = 'claude-sonnet-5-5', 'high' }
+    expert = @{ agy = 'gemini-4-carbon', 'high'; codex = 'gpt-6.2-sol', 'high'; claude = 'claude-opus-5-5', 'high' }
+}
+
 function Get-BackendModel {
     param([Parameter(Mandatory = $true)][string]$Backend)
 
@@ -247,6 +259,7 @@ function Get-BackendModel {
     }
     if ($specific) { return $specific }
     if ($Backend -eq $script:requestedAgent -and $Model) { return $Model }
+    if ($Difficulty) { return $script:DifficultyModel[$Difficulty][$Backend][0] }
     return $script:DefaultBackendModel[$Backend]
 }
 
@@ -260,6 +273,7 @@ function Get-BackendEffort {
     }
     if ($specific) { return $specific }
     if ($Backend -eq $script:requestedAgent -and $Effort) { return $Effort }
+    if ($Difficulty) { return $script:DifficultyModel[$Difficulty][$Backend][1] }
     return $script:DefaultBackendEffort[$Backend]
 }
 

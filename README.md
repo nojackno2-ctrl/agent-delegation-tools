@@ -49,6 +49,33 @@ MCP Server 會在連線時把這份政策以 `instructions` 送給客戶端，�
 | **OpenAI Codex CLI** | `invoke_codex` | 跨檔案大型實作、深度代碼重構（內建 Windows 中文路徑 Junction） | `gpt-6.1-terra` + effort `low` | OpenAI / ChatGPT |
 | **Anthropic Claude Code** | `invoke_claude` | 深度安全審查、邏輯對齊、架構邊界掃描；支援 Session 接續 | `claude-sonnet-5-5` + effort `low` | Anthropic Claude（**與父代理同一份額度**） |
 
+### 依難度自動選模型與思考程度
+
+`delegate_task`／`delegate_parallel` 的 `difficulty` 由呼叫的 AI 逐一判斷，不需要使用者指定；伺服器會替實際執行的那一家（包含中途換家）選好模型與思考程度。明確指定的 `*_model`／`*_effort` 優先；沒帶 `difficulty` 時用上表的預設值。
+
+| `difficulty` | 適合 | AGY | Codex | Claude |
+|---|---|---|---|---|
+| `easy` | 機械式、單點小改、查找、格式、翻譯 | `gemini-helium` low | `gpt-6-luna` low | `claude-haiku-5-5` low |
+| `normal` | 幾個檔案內、需求清楚的功能、修正、測試 | `gemini-helium` medium | `gpt-6.1-terra` low | `claude-sonnet-5-5` low |
+| `hard` | 跨多檔、難查的錯誤、仔細審查 | `gemini-4-neon` high | `gpt-6.1-terra` high | `claude-sonnet-5-5` high |
+| `expert` | 架構、並行、安全、做過一次仍失敗的難題 | `gemini-4-carbon` high | `gpt-6.2-sol` high | `claude-opus-5-5` high |
+
+各模型的 API 官方定價（美元／每百萬 token，標準層級，2027-01-01 查證）。三個 CLI 用的是訂閱額度，不會照這個收費，只用來比較貴賤：
+
+| 模型 | 輸入 | 快取輸入 | 輸出 |
+|---|---|---|---|
+| `gpt-6-luna` | $0.10 | $0.01 | $0.50 |
+| `claude-haiku-5-5`（提示超過 10 萬 token 為 5 倍） | $0.10 | $0.01 | $0.50 |
+| `gpt-6.1-terra` | $1 | $0.05 | $5 |
+| `gemini-helium` | $1.50 | $0.075 | $7.50 |
+| `gpt-6.2-sol` | $2 | $0.10 | $10 |
+| `claude-sonnet-5-5` | $2 | $0.10 | $10 |
+| `gemini-4-neon` | $3 | $0.15 | $15 |
+| `gemini-4-carbon` | $4 | $0.20 | $20 |
+| `claude-opus-5-5` | $4 | $0.20 | $20 |
+
+來源：[Gemini API](https://ai.google.dev/gemini-api/docs/pricing)、[OpenAI rate card](https://help.openai.com/en/articles/20001415)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)。Gemini Carbon 自 2026-12-01 起由 $2／$10 調為 $4／$20。調整對照表時，同步修改 `mcp-server/src/core/defaults.ts`（`DIFFICULTY_MODELS`、`MODEL_RATES`）、`delegate.ps1` 與 `claude/workflow-guide.md`。
+
 模型參數接受 CLI 支援的任意模型名稱，實際可用性依帳號與供應商而定。2026-12-22 本機 Codex 模型目錄（`codex-cli 0.179.0`）包含 `gpt-6.3-astra`（支援 `low`/`medium`/`high`/`xhigh`/`max`/`ultra`/`persistent`）、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6.1-terra`、`gpt-6.1-sol`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`、`gpt-5.6-luna`（多數支援 `low`/`medium`/`high`/`xhigh`/`max`/`ultra` 思考強度）；2026-12-22 AGY（`1.6.1`）的 `agy models` 列出 23 組模型與思考強度：`gemini-4-neon`（顯示名稱 `Gemini Neon`，low／medium／high／xhigh）、`gemini-4-carbon`（顯示名稱 `Gemini Carbon`，low／medium／high）、`gemini-helium`（顯示名稱 `Gemini Helium`，low／medium／high／xhigh，預設）、`gemini-4-hydrogen`（顯示名稱 `Gemini Hydrogen`，low／medium／high／xhigh）、`gemini-pro-orchestrator-neon`（`Orchestrator (Neon)`，不接受 `--effort`）、`gemini-pro-orchestrator`（`Orchestrator (Carbon)`，不接受 `--effort`）、`claude-opus-5-5`（low／medium／high）、`claude-sonnet-5-5`（low／medium／high）。Claude Code（`2.1.352`）預設 `claude-sonnet-5-5`、顧問 `claude-opus-5-5`（也接受 `sonnet`/`opus`/`haiku` 等別名）。這些清單不是白名單；可使用 CLI 支援的新模型。
 | **智慧動態調度器** | `delegate_task` | 自動依 `DELEGATION_HOST` 與任務類型路由（Claude 主機：`analysis`/`scaffolding` $\to$ AGY、`implementation`/`review` $\to$ Codex；AGY 主機／Orchestrator：`implementation`/`scaffolding` $\to$ Codex、`review`/`analysis` $\to$ Claude）並即時負載均衡 | 智慧選型 | 依選用後端 |
 | **並行 Worker Pool** | `delegate_parallel` | 多任務並行批次分發執行，在兩個外部 CLI 之間輪流分配（可自訂並行上限，預設 4） | 智慧選型 | 依選用後端 |
@@ -161,6 +188,7 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 - **參數**：
   - `agent` (string, 可選): `"all"` (預設) | `"codex"` | `"claude"` | `"agy"`
   - `timeout_sec` (number, 可選): 查詢逾時秒數（預設 20）
+  - `slots_only` (boolean, 可選): 只回傳各家目前適合同時跑幾個任務，例如 `{"codex":6,"agy":4,"claude":12}`；`0` 表示沒有可用額度
   - `bypass_cache` (boolean, 可選): 是否繞過 10 秒 TTL 記憶體快取強制重整（預設 `false`）
   - `work_dir` (string, 可選): 工作目錄上下文
 
@@ -168,6 +196,7 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 智慧評估任務性質與當前各後端配額健康度，自動路由至最佳後端執行。
 - **參數**：
   - `prompt` (string, 必填): 任務說明或指令
+  - `difficulty` (enum): `"easy"` | `"normal"` | `"hard"` | `"expert"`，決定模型與思考程度（見上方對照表）。工具描述標為必填讓 AI 每次判斷，漏帶仍會執行
   - `task_type` (enum, 可選): `"implementation"` (預設，導向 Codex) | `"review"` (導向 Codex) | `"analysis"` (導向 AGY) | `"scaffolding"` (導向 AGY)
   - `sandbox` (enum, 可選): `"workspace-write"` (預設) | `"read-only"` (純分析) | `"danger-full-access"`
   - `balance_quota` (boolean, 可選): 自動避開額度剩餘 $\le 10\%$ 或已耗盡的後端（預設 `true`）
@@ -187,6 +216,7 @@ args = ["<REPO_ROOT>/mcp-server/dist/index.js"]
 同時分發多項子代理任務並行處理，保持原始索引與輸出摘要。
 - **參數**：
   - `tasks` (array of string, 必填): 待執行的任務提示詞陣列
+  - `difficulty` (enum 或陣列): 整批一個難度，或每個任務各一個（長度須與 `tasks` 相同）
   - `task_type` (enum, 可選): `"implementation"` (預設) | `"analysis"` | `"review"` | `"scaffolding"`
   - `sandbox` (enum, 可選): `"workspace-write"` (預設) | `"read-only"` | `"danger-full-access"`
   - `max_concurrency` (number, 可選): 最大並行工作進程數（預設 4，上限 16）
@@ -249,8 +279,8 @@ Workflow 腳本只能開 Claude 子代理。這套整合讓工作自動由三家
 | 檔案 | 作用 |
 |---|---|
 | `external-worker.md` | 轉接代理（Haiku）：把一個任務交給 `delegate_task`（`external_only=true`），輪詢到結束後原樣回傳。安裝到 `~/.claude/agents/` |
-| `workflow-guide.md` | 規則與 `ext()` 輔助函式：Codex、AGY 誰空著就先給誰，都在忙才給 Claude Sonnet（各家同時任務數由 `SLOTS` 設定，預設 1／1／12），一家沒額度或失敗時由其他家接手 |
-| `workflow-hook.mjs` | `SessionStart` 注入規則；`PreToolUse(Workflow)` 擋下工作全部只由一家做的腳本，並附上規則。發生錯誤時一律放行 |
+| `workflow-guide.md` | 規則與 `ext()` 輔助函式：依即時額度算出各家可同時跑幾個（AGY／Codex 最多各 6、Claude 最多 12，上限由 `MAX` 設定），照比例分給三家、外部優先；模型與思考程度依難度決定，沒寫難度時由 Haiku 判定；一家沒額度或失敗時由其他家接手，不是額度問題則升一級重做 |
+| `workflow-hook.mjs` | `SessionStart` 注入規則；`PreToolUse(Workflow)` 擋下工作全部只由一家做、或 `agent()` 都沒指定 `model`（會沿用主對話強模型）的腳本，並附上規則。發生錯誤時一律放行 |
 
 - **額度**：派給 AGY／Codex 時都讀即時額度，任一時段剩餘 10% 以下就由其他家頂上；重置後下一次派工自動恢復使用。
 - **中斷接手**：AGY／Codex 做到一半斷額度時，已改的檔案留在工作樹，`delegate_*` 會把交接內容（執行期間改過的檔案、commit、最後輸出、完整 log 路徑）交給下一家；兩家都斷時，交接內容附在失敗結果的 `Hand-off for the next worker` 段落，由 Claude 接著完成。只適用寫入模式；檔案清單需要 git 儲存庫。

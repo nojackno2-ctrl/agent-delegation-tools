@@ -3,11 +3,25 @@
 ## Current state
 
 - Native TypeScript/Node MCP server and PowerShell wrappers delegate to AGY, Codex, and Claude with quota-aware routing. Defaults (all effort `low`): `gemini-helium` / `gpt-6.1-terra` / `claude-sonnet-5-5`. Advisor defaults: `gemini-4-neon` (`xhigh`) / `gpt-6.3-astra` (`max`) / `claude-opus-5-5` (`max`).
-- Claude Workflow/Ultracode bridge: `skills/agent-delegation-tools/claude/` (relay agent, `ext()` guide, hook); see the 2026-12-31 entry.
+- Claude Workflow/Ultracode bridge: `skills/agent-delegation-tools/claude/` (relay agent, `ext()` guide, hook); see the 2026-12-31 and 2027-01-01 entries.
+- Model and effort follow `difficulty` (`DIFFICULTY_MODELS`); the defaults above apply only when it is omitted.
 - Eleven tools: get_agent_quotas, delegate_task, delegate_parallel, consult_advisor, configure_advisor, invoke_agy, invoke_codex, invoke_claude, get_job_status, get_job_result, cancel_job. delegate_* and consult_advisor default to async=true; poll get_job_result (wait_sec default 25, clamped to 50; task_index / refetch). Finished jobs are kept 7 days on disk in <logs dir>/jobs; running jobs die with the server. invoke_* default to synchronous.
 - Build/test from mcp-server: npm install; npm run build; npm run lint; npm test (rebuilds dist, so never run two at once). From repo root: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/run-all.ps1. PowerShell wrappers live only in skills/agent-delegation-tools/scripts; install.ps1 syncs the personal copies.
 - Known open issues: reconnect hosts after rebuilding; desktop request timeouts require dispatch/poll; AGY /usage takes about 3-6 s; Codex sandbox ACL setup can fail for orphaned repo ownership; read-only nested MCP calls can require approval; a Claude CLI child whose last message answers a background-task notice loses its real report (seen once).167 alpha) even though `~/.codex/packages/standalone/releases/0.180.0-x86_64-pc-windows-msvc/bin` contains both `codex.exe` and `codex-code-mode-host.exe` (workaround: set `CODEX_CLI_PATH` to the standalone `codex.exe`, selection logic intentionally unchanged for now); Codex 0.180 warns that `-c model_reasoning_effort` is deprecated in favour of `--effort` (still works); Codex can exit 0 after reporting it could not write any file (two jobs in the history, cause unknown, not reproduced), so exit 0 never proves a change was made; if a dead server's PID is reused, its job shows as running under another owner. Only Codex workspace-write provides OS sandbox confinement; AGY/Claude write modes skip prompts.
 - Older history (before 2026-11-26): [docs/handoff-archive.md](docs/handoff-archive.md). Read it only when a past decision matters. When this file grows past about ten dated entries, move the oldest there verbatim.
+
+## 2027-01-01 Claude：依難度自動選模型與思考程度、AGY／Codex 同時數量自動增減（1.5.0）
+
+- **使用者要求**：三家列出的模型（AGY neon／carbon／helium、Codex sol／terra／luna、Claude opus／sonnet／haiku）與思考程度全自動依難度分配，簡單任務不用強模型；AGY／Codex 同時數量不限 1 個；寫入各模型費率。
+- **改動**：
+  - `core/defaults.ts`：`DIFFICULTY_MODELS`（`easy`／`normal`／`hard`／`expert`）與 `MODEL_RATES`。`delegate_task`／`delegate_parallel` 新增 `difficulty`（後者可逐任務給陣列），在 `delegateTask` 內解析，換家後維持同級；工具 schema 標為必填讓模型每次判斷，伺服器仍接受省略（用 `DEFAULT_MODELS`）。`delegate.ps1 -Difficulty`、`parallel.ps1` 的 `difficulty` 欄位同步，`parity.Tests.ps1` 會比對。
+  - `get_agent_quotas(slots_only=true)`：`recommendWorkerSlots` 依最緊的額度視窗算出同時數量（AGY／Codex 最多 6、Claude 最多 12）。主機剩 20% 以下停用，但另兩家也沒額度時保留 4 個，避免整個 Workflow 停工。
+  - `ext()`：`MAX`＋即時 `slots` 取代固定 `SLOTS`；照使用比例分配；漏寫難度由 Haiku 判定；非額度／環境原因的失敗升一級重做。hook 另外擋下 `agent()` 都沒寫 `model` 的腳本。
+- **發現**：官方把 Carbon 定位為最強，且自 2026-12-01 起由 $2／$10 調為 $4／$20，比 Neon（$3／$15）貴，所以 Carbon 放 `expert`、Neon 放 `hard`。顧問模式的 AGY 預設仍是 Neon `xhigh`，未更動。
+- **驗證**：`npm test` 222/222、`tests/*.Tests.ps1` 10/10（最後一次 `ext()`／代理修正後只重跑 parity 與 install）。真實呼叫：AGY `easy`（Helium low）與 `hard`（Neon high）經 `delegate_task` 有回覆；Carbon high 只有直接呼叫 `agy` 有回覆，經 `delegate_task` 的那次超過 55 秒測試上限。Workflow 唯讀實測（本 session，仍是舊 MCP 伺服器）：Haiku 把讀版本號判為 `easy`、架構題判為 `expert`；AGY 剩 6–8%、Codex 0% 被拒後由 Claude 接手完成三個任務。
+  - 第一次實測時，沒有額度工具的舊轉接代理直接編造「三家都是 0」，整個 Workflow 停工；現在查額度必須回 `ok=true` 才採用，三家都是 0 時仍保留 1 個名額。
+  - **未驗證**：Codex 三個型號只確認帳號接受（額度用完，尚未看到回覆）；新版伺服器的 `slots_only` 經轉接代理在 Workflow 中實際調整數量，以及額度充足時 AGY／Codex 同時跑多個（只有替身測試）；失敗升級（只有替身測試）
+- 既有 MCP 連線與已開啟的 Claude session 需重開才會載入新版。
 
 ## 2026-12-31 Claude：Workflow／Ultracode 三家自動分工與中斷接手（1.4.0）
 

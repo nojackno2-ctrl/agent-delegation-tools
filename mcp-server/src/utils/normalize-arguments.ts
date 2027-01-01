@@ -11,6 +11,10 @@ export function relaxAdvertisedSchema(name: string, schema: any): any {
     schema.required = (schema.required || []).filter((key: string) => key !== 'prompt');
     schema.properties.prompt.description = `Required. ${schema.properties.prompt.description || 'Task prompt.'}`;
   }
+  // Advertised as required so the calling model always judges it; the server still accepts calls without it.
+  if (name.startsWith('delegate_') && schema.properties?.difficulty) {
+    schema.required = [...(schema.required || []), 'difficulty'];
+  }
   if (name === 'get_job_result' && schema.properties?.wait_sec) {
     delete schema.properties.wait_sec.maximum;
     schema.properties.wait_sec.description = 'Values above 50 are clamped to 50 seconds.';

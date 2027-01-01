@@ -80,6 +80,19 @@ foreach ($scriptName in $scriptNames) {
     Assert-True ($content -match '\$EXIT_CANCELLED\s*=\s*130\b') "$scriptName must define `$EXIT_CANCELLED = 130"
 }
 
+# 3b. Assert every difficulty level maps to the same model and effort in both front ends
+$difficultyDelegate = [IO.File]::ReadAllText((Join-Path $canonicalDir 'delegate.ps1'), [Text.Encoding]::UTF8)
+$difficultyBlock = [regex]::Match($defaultsContent, '(?s)export const DIFFICULTY_MODELS = \{(.*?)\n\} as const').Groups[1].Value
+foreach ($level in @('easy', 'normal', 'hard', 'expert')) {
+    $levelBlock = [regex]::Match($difficultyBlock, "(?s)\b${level}: \{(.*?)\r?\n  \}").Groups[1].Value
+    $line = [regex]::Match($difficultyDelegate, "(?m)^\s+$level\s*= @\{.*$").Value
+    foreach ($agent in @('agy', 'codex', 'claude')) {
+        $m = [regex]::Match($levelBlock, "${agent}: \{ model: '([^']+)', effort: '([^']+)'")
+        Assert-True $m.Success "Failed to parse $level/$agent from DIFFICULTY_MODELS."
+        Assert-True ($line.Contains("$agent = '$($m.Groups[1].Value)', '$($m.Groups[2].Value)'")) "delegate.ps1 $level/$agent difficulty mismatch."
+    }
+}
+
 # 4. Assert default models and reasoning efforts match in delegate.ps1 dispatcher
 $delegateContent = [IO.File]::ReadAllText((Join-Path $canonicalDir 'delegate.ps1'), [Text.Encoding]::UTF8)
 Assert-True ($delegateContent -match ("agy\s*=\s*'{0}'" -f [regex]::Escape($expectedModels['agy'].Model))) "delegate.ps1 agy default Model mismatch."

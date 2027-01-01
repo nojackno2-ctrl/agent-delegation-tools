@@ -3,10 +3,20 @@ import { z } from 'zod';
 import { delegateTask } from '../services/dispatcher/delegate-service.js';
 import { delegateParallel } from '../services/dispatcher/parallel-service.js';
 import { TaskType, SandboxMode, TargetAgent, FallbackAgent } from '../core/types.js';
-import { DEFAULT_MODELS, DEFAULT_SANDBOX } from '../core/defaults.js';
+import { DEFAULT_MODELS, DEFAULT_SANDBOX, DIFFICULTIES, describeDifficulty } from '../core/defaults.js';
 import { capOutputTail } from '../core/logging.js';
 import { validateWorkDir } from '../utils/validation.js';
 import { formatAttempts, presentSyncParallel } from './job-presenter.js';
+
+const DIFFICULTY_GUIDE = DIFFICULTIES.map((level) => {
+  const use = {
+    easy: 'mechanical or single-spot work, lookups, formatting, translation',
+    normal: 'a clear feature, fix or test in a few files',
+    hard: 'cross-file changes, tricky debugging, careful review',
+    expert: 'architecture, concurrency, security, or a hard attempt that already failed',
+  }[level];
+  return `${level}: ${use} -> ${describeDifficulty(level)}`;
+}).join('; ') + '. Prices are USD per 1M input/output tokens';
 
 export const delegateTaskSchema = z.object({
   async: z.boolean().optional().default(true).describe('Return a job_id immediately and poll get_job_result; false waits synchronously.'),
@@ -47,6 +57,10 @@ export const delegateTaskSchema = z.object({
     .optional()
     .default(false)
     .describe("Never run this task on the host's own provider (a host-provider agent or fallback_agent is ignored). When the quota check finds no usable external CLI, return exit 75 at once without launching anything; the check is skipped if balance_quota is false or fallback_agent is \"none\"."),
+  difficulty: z
+    .enum(DIFFICULTIES)
+    .optional()
+    .describe(`Judge this yourself for every task; never ask the user. Sets model and effort for whichever CLI runs; choose the lowest level that fits, explicit *_model / *_effort win. ${DIFFICULTY_GUIDE}.`),
   work_dir: z
     .string()
     .min(1)
@@ -119,6 +133,7 @@ export async function handleDelegateTask(rawInput: DelegateTaskInput, context: T
       fallbackAgent: input.fallback_agent as FallbackAgent,
       externalOnly: input.external_only,
       workDir: input.work_dir,
+      difficulty: input.difficulty,
       signal: context.signal,
       onProgress: context.onProgress,
       onRound: context.onRound,
@@ -222,6 +237,10 @@ export const delegateParallelSchema = z.object({
     .optional()
     .default(4)
     .describe('Maximum concurrent subagent workers.'),
+  difficulty: z
+    .union([z.enum(DIFFICULTIES), z.array(z.enum(DIFFICULTIES))])
+    .optional()
+    .describe(`Judge this yourself; never ask the user. An array with one level per task, or one level for the whole batch. Choose the lowest level that fits; explicit *_model / *_effort win. ${DIFFICULTY_GUIDE}.`),
   work_dir: z
     .string()
     .min(1)
@@ -283,6 +302,12 @@ export async function handleDelegateParallel(rawInput: DelegateParallelInput, co
   }
 
   const input = delegateParallelSchema.parse(rawInput);
+  if (Array.isArray(input.difficulty) && input.difficulty.length !== input.tasks.length) {
+    return {
+      isError: true,
+      content: [{ type: 'text', text: `difficulty has ${input.difficulty.length} entries for ${input.tasks.length} tasks; pass one level per task or a single level.` }],
+    };
+  }
   if (input.async) return dispatchJob('delegate_parallel', jobContext => handleDelegateParallel({ ...input, async: false }, jobContext));
   try {
     context.parallel?.setTotal(input.tasks.length);
@@ -295,6 +320,7 @@ export async function handleDelegateParallel(rawInput: DelegateParallelInput, co
       fallbackAgent: input.fallback_agent as FallbackAgent,
       maxConcurrency: input.max_concurrency,
       workDir: input.work_dir,
+      difficulty: input.difficulty,
       timeoutSec: input.timeout_sec,
       maxContinuations: input.max_continuations,
       agyModel: input.agy_model,

@@ -36,7 +36,16 @@ When running inside Antigravity's Orchestrator mode (`DELEGATION_HOST=agy`), bot
 
 ## Default child models
 
-Unless the user names a different model, delegate with these and do not override them:
+Model and effort follow the task's difficulty. Judge it yourself for every task, never ask the user, and pass the lowest level that fits as `difficulty` (`-Difficulty` in PowerShell); go one level up only after a result failed verification. API price per 1M input/output tokens in brackets, for comparing cost only:
+
+| Difficulty | Use for | AGY | Codex | Claude |
+|---|---|---|---|---|
+| `easy` | mechanical or single-spot work, lookups, formatting, translation | `gemini-helium` low ($1.5/$7.5) | `gpt-6-luna` low ($0.1/$0.5) | `claude-haiku-5-5` low ($0.1/$0.5) |
+| `normal` | a clear feature, fix or test in a few files | `gemini-helium` medium ($1.5/$7.5) | `gpt-6.1-terra` low ($1/$5) | `claude-sonnet-5-5` low ($2/$10) |
+| `hard` | cross-file changes, tricky debugging, careful review | `gemini-4-neon` high ($3/$15) | `gpt-6.1-terra` high ($1/$5) | `claude-sonnet-5-5` high ($2/$10) |
+| `expert` | architecture, concurrency, security, or a hard attempt that already failed | `gemini-4-carbon` high ($4/$20) | `gpt-6.2-sol` high ($2/$10) | `claude-opus-5-5` high ($4/$20) |
+
+Without a difficulty, these defaults apply:
 
 | Backend | Model | Effort |
 |---|---|---|
@@ -86,7 +95,7 @@ The `agent-delegation` MCP server applies these same defaults automatically, so 
 
 ## Claude Code Workflow (Ultracode) integration
 
-When writing a Workflow script on a Claude host, share the work between Claude, AGY and Codex without waiting to be asked: copy the `ext()` helper from `claude/workflow-guide.md` in this package and call it instead of `agent()`. A free Codex or AGY gets the next task first and Claude subagents run all the rest in parallel, so the external CLIs are never idle while they have quota (AGY / Codex go through the `external-worker` relay agent, with live quota read on every dispatch). When one is out of quota or fails, another takes over from the work already saved, using the hand-off note (changed files, commits, last output, log path). A PreToolUse hook denies scripts whose work all goes to one provider; add `// single-provider: <reason>` when that is intended. The agent and hooks are installed by `install.ps1 -Mcp`.
+When writing a Workflow script on a Claude host, share the work between Claude, AGY and Codex without waiting to be asked: copy the `ext()` helper from `claude/workflow-guide.md` in this package and call it instead of `agent()`. Tasks are shared in proportion to live quota (up to 6 each for AGY and Codex, 12 for Claude), external CLIs first, and each task's `difficulty` sets its model and effort, so the external CLIs are never idle while they have quota (AGY / Codex go through the `external-worker` relay agent, with live quota read on every dispatch). When one is out of quota or fails, another takes over from the work already saved, using the hand-off note (changed files, commits, last output, log path). A PreToolUse hook denies scripts whose work all goes to one provider; add `// single-provider: <reason>` when that is intended. The agent and hooks are installed by `install.ps1 -Mcp`.
 
 ## Prepare
 
@@ -96,7 +105,7 @@ When writing a Workflow script on a Claude host, share the work between Claude, 
 4. Define one bounded objective (keep each task to **1–2 deliverables**; split larger lists into separate waves or parallel tasks), target files, constraints, and one verification command.
 5. For implementation, bug fixing, refactoring, and code changes, configure **workspace-write** mode and skip-permission flags. Use read-only mode only for pure inspection or audit tasks.
 6. Forbid Git mutations (commit, push, branch resets) unless the user explicitly authorized them.
-7. Select child model and reasoning effort based on task complexity, provider support, and quota health. Use **`medium` or `high` effort for multi-file implementation** so workers finish thoroughly rather than stopping early with partial progress.
+7. Select child model and reasoning effort based on task complexity, provider support, and quota health. Pass `difficulty` and let it set both (see the table above).
 8. Before parallel work, split the objective into independent tasks with non-overlapping `writeScope` paths.
 
 ## Resolve the installed scripts

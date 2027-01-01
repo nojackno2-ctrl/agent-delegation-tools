@@ -10,7 +10,14 @@
 | `codex` | OpenAI Codex | `gpt-6.1-terra` | `low` |
 | `claude` | Anthropic Claude CLI | `claude-sonnet-5-5` | `low` |
 
-除非使用者指定，一律使用上表的預設值，不要在呼叫時另外指定模型。
+**模型與思考程度依難度自動決定，不要問使用者。** 每次派工都自己判斷並帶上 `difficulty`，選符合的最低一級；簡單任務不可用強模型或高思考程度，核對沒過才升一級重派。上表只在沒帶 `difficulty` 時使用；除非使用者指定，不要另外傳 `*_model`／`*_effort`。各模型費率見 `README.md`。
+
+| `difficulty` | 適合 | AGY | Codex | Claude |
+|---|---|---|---|---|
+| `easy` | 機械式、單點小改、查找、格式、翻譯 | `gemini-helium` low | `gpt-6-luna` low | `claude-haiku-5-5` low |
+| `normal` | 幾個檔案內、需求清楚的功能、修正、測試 | `gemini-helium` medium | `gpt-6.1-terra` low | `claude-sonnet-5-5` low |
+| `hard` | 跨多檔、難查的錯誤、仔細審查 | `gemini-4-neon` high | `gpt-6.1-terra` high | `claude-sonnet-5-5` high |
+| `expert` | 架構、並行、安全、做過一次仍失敗的難題 | `gemini-4-carbon` high | `gpt-6.2-sol` high | `claude-opus-5-5` high |
 
 ## 規則
 
@@ -29,7 +36,7 @@
     用 `configure_advisor` 查看或設定本對話預設顧問（`auto`｜`agy`｜`codex`｜`claude`）。`consult_advisor` 預設 `async=true`，搭配 `get_job_result` 輪詢。
 10. **Codex 目標模式與斷線。** `delegate_task`／`delegate_parallel` 的寫入模式 `implementation`／`scaffolding` 任務在 Codex 執行時預設啟用 Goal Mode（`codex_ephemeral` 改為三態：未設定＝上述任務用持久執行緒＋`create_goal`／`update_goal` 指示＋`exec resume` 續跑並保留 ASCII junction 至結束、缺狀態行最多補跑 1 次，其餘任務 ephemeral；`true`＝舊版 ephemeral 且無目標提示；`false`＝持久執行緒）。若 `resume` 無 session id 或在做事前失敗（session not found / unsupported option），該輪退回新執行的 hand-off 提示；額度／認證／環境失敗沿用既有容錯切換。`invoke_codex` 維持原始單輪行為與預設 `ephemeral=true`（需目標工具時傳 `ephemeral=false`）。`read-only`、`analysis`、`review` 不加目標提示也不續跑。Codex 一開始就連不上端點超過 90 秒時，會以退出碼 `79` 結束並切換備援；先檢查網路與 `~/.codex/config.toml` 的 `openai_base_url`。
 
-11. **Workflow／Ultracode 三家分工（在 Workflow 內優先於規則 1、2）。** 在 Claude 主機寫 Workflow 腳本時，工作一律用 `ext()` 派出，切成多個獨立任務同時派出，不必等使用者提醒：Codex、AGY 誰空著就先給誰，其餘由 Claude 子代理並行做。AGY 與 Codex 有額度就不能閒著，沒額度時由其他家頂上；做到一半斷額度時，成果留在工作樹，並附上交接內容讓下一家接著做。直接用 `agent()` 的只有最後的核對、彙整與裁決。規則與 `ext()` 原始碼在 `skills/agent-delegation-tools/claude/workflow-guide.md`，由 `SessionStart` hook 注入；`PreToolUse` hook 會擋下工作全部只由一家做的腳本，確實只適合一家時加註解 `// single-provider: 原因`。
+11. **Workflow／Ultracode 三家分工（在 Workflow 內優先於規則 1、2）。** 在 Claude 主機寫 Workflow 腳本時，工作一律用 `ext()` 派出，切成多個獨立任務同時派出，不必等使用者提醒：各家同時數量依即時額度自動增減（AGY／Codex 最多各 6、Claude 最多 12），照比例分配、外部優先；每個任務寫上 `difficulty`，直接用 `agent()` 時要寫 `model` 與 `effort`。AGY 與 Codex 有額度就不能閒著，沒額度時由其他家頂上；做到一半斷額度時，成果留在工作樹，並附上交接內容讓下一家接著做。直接用 `agent()` 的只有最後的核對、彙整與裁決。規則與 `ext()` 原始碼在 `skills/agent-delegation-tools/claude/workflow-guide.md`，由 `SessionStart` hook 注入；`PreToolUse` hook 會擋下工作全部只由一家做的腳本，確實只適合一家時加註解 `// single-provider: 原因`。
 
 ## 例外
 

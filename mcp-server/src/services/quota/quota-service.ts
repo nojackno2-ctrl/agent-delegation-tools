@@ -1,4 +1,5 @@
 import { AgentName, AgentQuotaReport } from '../../core/types.js';
+import { DEFAULT_MODELS } from '../../core/defaults.js';
 import { getCodexQuota } from './codex-quota.js';
 import { getClaudeQuota } from './claude-quota.js';
 import { getAgyQuota } from './agy-quota.js';
@@ -227,6 +228,32 @@ export function evaluateProviderHealth(report: AgentQuotaReport, agyModel?: stri
     minRemainingPercent: minRemaining,
     report,
   };
+}
+
+const MAX_WORKERS: Record<AgentName, number> = { codex: 6, agy: 6, claude: 12 };
+
+/** How many tasks each provider can take at once, from its tightest quota window. */
+export function recommendWorkerSlots(reports: AgentQuotaReport[], host: AgentName): Record<AgentName, number> {
+  const slots: Record<AgentName, number> = { codex: 0, agy: 0, claude: 0 };
+  for (const report of reports) {
+    const max = MAX_WORKERS[report.agent];
+    const health = evaluateProviderHealth(report, DEFAULT_MODELS.agy.model);
+    const isHost = report.agent === host;
+    if (isHost && report.availability !== 'available' && report.availability !== 'depleted') {
+      // The host is running this very request, so an unreadable quota is not an outage.
+      slots[report.agent] = max;
+      continue;
+    }
+    const left = health.minRemainingPercent;
+    if (isHost ? left <= 20 : !health.available) continue;
+    slots[report.agent] = left >= 50 ? max : left >= 25 ? Math.round((max * 2) / 3) : Math.round(max / 3);
+  }
+  // The host's last 20% is kept for the parent conversation, unless nobody else can work.
+  const hostReport = reports.find((report) => report.agent === host);
+  if (hostReport && !Object.values(slots).some(Boolean) && evaluateProviderHealth(hostReport).minRemainingPercent > 0) {
+    slots[host] = Math.round(MAX_WORKERS[host] / 3);
+  }
+  return slots;
 }
 
 export async function getDynamicQuotaHealth(

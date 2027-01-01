@@ -213,7 +213,7 @@ $taskItems = @(if ($tasksProperty) { $tasksProperty.Value } else { $document })
 if ($taskItems.Count -lt 1 -or $taskItems.Count -gt 64) { throw 'TaskFile must contain between 1 and 64 tasks.' }
 
 $fieldMap = @{
-    agent='Agent'; fallbackagent='FallbackAgent'; tasktype='TaskType'; sandbox='Sandbox'; model='Model'; effort='Effort'
+    agent='Agent'; fallbackagent='FallbackAgent'; tasktype='TaskType'; sandbox='Sandbox'; model='Model'; effort='Effort'; difficulty='Difficulty'
     agymodel='AgyModel'; agyeffort='AgyEffort'; codexmodel='CodexModel'; codexeffort='CodexEffort'
     claudemodel='ClaudeModel'; claudeeffort='ClaudeEffort'; workdir='WorkDir'; adddir='AddDir'; context='Context'
     timeoutsec='TimeoutSec'; agyprinttimeout='AgyPrintTimeout'; handoffmaxchars='HandoffMaxChars'; json='Json'

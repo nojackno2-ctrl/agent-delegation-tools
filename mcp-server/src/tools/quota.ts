@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { getAllQuotas, getAgentQuota } from '../services/quota/quota-service.js';
+import { getAllQuotas, getAgentQuota, recommendWorkerSlots } from '../services/quota/quota-service.js';
 import { AgentQuotaReport } from '../core/types.js';
+import { getHostAgent } from '../core/defaults.js';
 
 export const getAgentQuotasSchema = z.object({
   agent: z
@@ -25,9 +26,14 @@ export const getAgentQuotasSchema = z.object({
     .optional()
     .default(false)
     .describe('Bypass the in-memory 10-second quota cache and perform live queries immediately.'),
+  slots_only: z
+    .boolean()
+    .optional()
+    .default(false)
+    .describe('Return only how many tasks each provider can take at once right now, as {"codex":n,"agy":n,"claude":n}; 0 means no usable quota.'),
 });
 
-export type GetAgentQuotasInput = z.infer<typeof getAgentQuotasSchema>;
+export type GetAgentQuotasInput = z.input<typeof getAgentQuotasSchema>;
 
 export async function handleGetAgentQuotas(input: GetAgentQuotasInput) {
   try {
@@ -52,7 +58,9 @@ export async function handleGetAgentQuotas(input: GetAgentQuotasInput) {
       content: [
         {
           type: 'text',
-          text: JSON.stringify(reports, null, 2),
+          text: input.slots_only
+            ? JSON.stringify(recommendWorkerSlots(reports, getHostAgent()))
+            : JSON.stringify(reports, null, 2),
         },
       ],
     };

@@ -29,10 +29,11 @@ To avoid configuration drift between the TypeScript MCP implementation and the P
 ### Default Models and Reasoning Effort
 - **Source of Truth**: [`mcp-server/src/core/defaults.ts`](../mcp-server/src/core/defaults.ts) (`DEFAULT_MODELS`, `DEFAULT_SANDBOX`).
 - Current canonical matrix:
-  - **Antigravity (AGY)**: `gemini-3.8-flash`, effort `medium`
-  - **OpenAI Codex CLI**: `gpt-6.1-sol`, effort `medium`
-  - **Anthropic Claude CLI**: `claude-sonnet-5-5`, effort `medium`
+  - **Antigravity (AGY)**: `gemini-helium`, effort `low`
+  - **OpenAI Codex CLI**: `gpt-6.1-terra`, effort `low`
+  - **Anthropic Claude CLI**: `claude-sonnet-5-5`, effort `low`
   - **Default Sandbox**: `workspace-write`
+- `DIFFICULTY_MODELS` maps a task's `difficulty` to model and effort per provider and is resolved inside `delegateTask`, so a failover keeps the level. `MODEL_RATES` holds the API list prices shown next to it. `workflow-guide.md` repeats both, and `delegate.ps1` the mapping.
 
 ### Exit Codes
 - **Source of Truth**: [`mcp-server/src/core/types.ts`](../mcp-server/src/core/types.ts) (`EXIT_CODES`).
@@ -69,7 +70,7 @@ From the repository root:
 
 ### Claude Code Workflow bridge
 
-Workflow scripts can only spawn Claude agents, so `claude/` in the skill package bridges them to the MCP server: `ext()` (in `workflow-guide.md`) -> `external-worker` agent -> `delegate_task` with `external_only=true`. `external_only` keeps the host's provider out of the candidate list and returns exit 75 without launching anything when no external CLI is healthy; `ext()` then hands the task to a native Claude agent. `ext()` keeps a small slot pool in the script (`SLOTS`, default codex 1 / agy 1 / claude 12): a free external CLI takes the next task, otherwise Claude does, and waiting tasks go to whichever slot frees first. Assignment therefore depends on completion order, so a resumed run may re-run tasks that would otherwise come from cache. `workflow-hook.mjs` injects the guide at session start and denies scripts whose work all goes to one provider. `register.ts` installs the agent file and merges the hooks into `~/.claude/settings.json`; the hook runs from this checkout. An interrupted write-capable run leaves a hand-off note (`core/handoff.ts`): files changed and commits made since that agent started, its last output, and the log path. Notes accumulate across providers, are appended to the next provider's prompt, and are returned as `handoff` when every candidate fails, so `ext()` can pass them to Claude. The harness also shows each workflow agent the user's latest message, which the relay prompt must address, otherwise the relay may act on that message instead of its task.
+Workflow scripts can only spawn Claude agents, so `claude/` in the skill package bridges them to the MCP server: `ext()` (in `workflow-guide.md`) -> `external-worker` agent -> `delegate_task` with `external_only=true`. `external_only` keeps the host's provider out of the candidate list and returns exit 75 without launching anything when no external CLI is healthy; `ext()` then hands the task to a native Claude agent. `ext()` keeps a slot pool in the script. Its size comes from `get_agent_quotas` with `slots_only` (`recommendWorkerSlots`), read by a relay agent at the start, every 8 finished tasks, and after an external failure. Each task goes to the provider with the lowest share of its slots in use, external CLIs first on ties. A task without a `difficulty` is rated by Haiku, and a failure that is not about quota or environment moves it one level up. Assignment therefore depends on completion order, so a resumed run may re-run tasks that would otherwise come from cache. `workflow-hook.mjs` injects the guide at session start and denies scripts whose work all goes to one provider or whose `agent()` calls name no model. `register.ts` installs the agent file and merges the hooks into `~/.claude/settings.json`; the hook runs from this checkout. An interrupted write-capable run leaves a hand-off note (`core/handoff.ts`): files changed and commits made since that agent started, its last output, and the log path. Notes accumulate across providers, are appended to the next provider's prompt, and are returned as `handoff` when every candidate fails, so `ext()` can pass them to Claude. The harness also shows each workflow agent the user's latest message, which the relay prompt must address, otherwise the relay may act on that message instead of its task.
 
 ## 4. Asynchronous MCP Job Architecture
 

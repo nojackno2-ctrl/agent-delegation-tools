@@ -14,7 +14,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { normalizeToolArguments, relaxAdvertisedSchema } from './utils/normalize-arguments.js';
-import { DEFAULT_MODELS, ADVISOR_MODELS, getHostAgent, getExternalAgents } from './core/defaults.js';
+import { DEFAULT_MODELS, ADVISOR_MODELS, DIFFICULTIES, describeDifficulty, getHostAgent, getExternalAgents } from './core/defaults.js';
 import { AgentName } from './core/types.js';
 import {
   configureAdvisorSchema,
@@ -69,7 +69,8 @@ export function buildDelegationPolicy(hostAgent: AgentName = getHostAgent()): st
 Run many tasks at once and never leave agy / codex idle while they have quota.
 Split the work into independent tasks and dispatch them in parallel with the ext()
 helper supplied at session start: a free codex or agy (through agentType
-'external-worker') gets the next task first, Claude subagents take all the rest. Inside Workflow this overrides rules 1-2.
+'external-worker') gets the next task first, Claude subagents take the rest; the
+number per provider follows live quota, model and effort follow difficulty. Inside Workflow this overrides rules 1-2.
 
 `
       : '';
@@ -82,6 +83,12 @@ CLIs behind these tools:
   - agy    -> Google Antigravity, ${DEFAULT_MODELS.agy.model}, effort ${DEFAULT_MODELS.agy.effort} (default)
   - codex  -> OpenAI Codex CLI, ${DEFAULT_MODELS.codex.model}, effort ${DEFAULT_MODELS.codex.effort} (default)
   - claude -> Claude CLI, ${DEFAULT_MODELS.claude.model}, effort ${DEFAULT_MODELS.claude.effort} (default)
+
+Model and effort are assigned automatically from difficulty: judge every task
+yourself (never ask the user) and pass the lowest level that fits. No strong model
+or high effort for simple work; redo one level up after a result fails verification.
+API price per 1M input/output tokens in brackets:
+${DIFFICULTIES.map((level) => `  - ${level}: ${describeDifficulty(level)}`).join('\n')}
 
 Rules:
 1. Delegate instead of doing it yourself. Multi-file implementation, refactors,
